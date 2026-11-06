@@ -1,7 +1,7 @@
 import { AuthUser, Backend } from './backend';
 import { TableName, Tables } from './models';
 import taxParameters from '../data/tax-parameters.generated.json';
-import systemCategories from '../data/systemCategories.json';
+import systemCategories from '../data/categories.generated.json';
 
 const PREFIX = 'll_';
 const DEMO_USER: AuthUser = { id: '00000000-0000-4000-8000-000000000001', email: null };
@@ -33,6 +33,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     default_business_use_pct: 100,
     is_system: false,
     is_active: true,
+    is_default: true,
     sort_order: null,
     notes: null,
   }),
@@ -78,6 +79,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     retain_until: null,
   }),
   bank_connections: () => ({ last_synced_at: null, last_error: null }),
+  category_preferences: () => ({ name: null, default_business_use_pct: null }),
 };
 
 type Row = Record<string, unknown>;
@@ -98,6 +100,15 @@ export class LocalBackend implements Backend {
     return DEMO_USER;
   }
   async signOut(): Promise<void> {}
+  async changePassword(): Promise<void> {
+    throw new Error('Demo mode has no password');
+  }
+  async sendPasswordReset(): Promise<void> {
+    throw new Error('Demo mode has no password');
+  }
+  async setNewPassword(): Promise<void> {
+    throw new Error('Demo mode has no password');
+  }
 
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {
     let rows = this.read(table);

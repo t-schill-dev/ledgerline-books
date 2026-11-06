@@ -45,7 +45,14 @@ export class CategorySelect {
   readonly preferKind = input<'income' | 'expense' | null>(null);
   private readonly store = inject(BooksStore);
   protected readonly groups = computed(() => {
-    const cats = this.store.activeCategories();
+    // A category that was turned off still shows for the item that already uses it.
+    const current = this.value();
+    const cats = this.store.activeCategories().concat(
+      this.store
+        .categories()
+        .filter((c) => c.id === current && !c.is_active)
+        .map((c) => ({ ...c, name: `${c.name} (turned off)` })),
+    );
     const order =
       this.preferKind() === 'income' ? GROUPS : [GROUPS[1], GROUPS[0], GROUPS[2], GROUPS[3]];
     return order

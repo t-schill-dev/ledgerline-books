@@ -20,19 +20,34 @@
       }
     </nav>
     <div class="side-foot">
-      @if (store.isDemo) {
+      @if (store.isGuest) {
+        <span><span class="pill warn">Guest demo</span></span>
+        <span>Sample books, kept in this tab only.</span>
+        <button class="btn sm" type="button" (click)="exitGuest()">Exit demo</button>
+      } @else if (store.isDemo) {
         <span><span class="pill warn">Demo mode</span></span>
         <span>Data is saved in this browser only.</span>
       } @else if (store.user(); as u) {
         <span
           >Signed in as <b>{{ u.email }}</b></span
         >
-        <button class="btn sm" type="button" (click)="store.signOut()">Sign out</button>
+        <button class="btn sm" type="button" (click)="signOut()">Sign out</button>
       }
     </div>
   </aside>
   <main>
-    <div class="wrap"><router-outlet /></div>
+    <div class="wrap">
+      @if (store.isGuest) {
+        <div class="callout guest-bar" role="note">
+          <span
+            >You're trying Ledgerline with made-up books. Changes stay in this tab and are gone when
+            you close it or exit.</span
+          >
+          <button class="btn sm" type="button" (click)="exitGuest()">Exit demo</button>
+        </div>
+      }
+      <router-outlet />
+    </div>
   </main>
 </div>
 <nav class="tabbar" aria-label="Main">

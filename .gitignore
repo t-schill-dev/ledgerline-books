@@ -46,4 +46,5 @@ Thumbs.db
 # generated
 src/environments/environment.ts
 src/app/data/tax-parameters.generated.json
+src/app/data/categories.generated.json
 .env

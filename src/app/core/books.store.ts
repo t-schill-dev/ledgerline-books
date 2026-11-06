@@ -2,12 +2,14 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthUser, BACKEND } from './backend';
 import { suggest } from './categorize';
 import { cents } from './format';
+import { isGuest } from './guest';
 import {
   Account,
   BankConnection,
   Business,
   CategorizationRule,
   Category,
+  CategoryPreference,
   FileRecord,
   MileageLog,
   TaxParameter,
@@ -17,7 +19,9 @@ import {
   Transaction,
   TransactionFile,
 } from './models';
-import { categoryForFolder, retainUntil, sha256 } from './filing';
+import { categoryForFolder, folderForCategory, retainUntil, sha256 } from './filing';
+import { clearActive, isIdle, markActive, readLastActive } from './activity';
+import { effectiveCategories, isRequiredCategory, sortCategories } from './categories';
 
 /**
  * App-wide state for the signed-in owner's books. Pages read the signals;
@@ -34,7 +38,14 @@ export class BooksStore {
   readonly profile = signal<Profile | null>(null);
   readonly business = signal<Business | null>(null);
   readonly accounts = signal<Account[]>([]);
-  readonly categories = signal<Category[]>([]);
+  /** Category rows as stored: shared system ones and the business's own. */
+  readonly categoryRows = signal<Category[]>([]);
+  /** The business's choices for system categories. */
+  readonly categoryPrefs = signal<CategoryPreference[]>([]);
+  /** Categories with the business's choices applied (names, on or off). */
+  readonly categories = computed(() =>
+    effectiveCategories(this.categoryRows(), this.categoryPrefs()),
+  );
   readonly transactions = signal<Transaction[]>([]);
   readonly rules = signal<CategorizationRule[]>([]);
   readonly files = signal<FileRecord[]>([]);
@@ -45,6 +56,10 @@ export class BooksStore {
   readonly taxParameters = signal<TaxParameter[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
+  /** A visitor trying sample books in this tab (see guest.ts). */
+  readonly isGuest = this.isDemo && isGuest();
+  /** Set when the session was ended for inactivity, so Login can say why. */
+  readonly signedOutIdle = signal(false);
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
   /** Transactions that are not deleted, newest first. */
   readonly ledger = computed(() =>
@@ -67,11 +82,7 @@ export class BooksStore {
   );
   readonly categoryById = computed(() => new Map(this.categories().map((c) => [c.id, c])));
   readonly activeCategories = computed(() =>
-    this.categories()
-      .filter((c) => c.is_active)
-      .sort(
-        (a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999) || a.name.localeCompare(b.name),
-      ),
+    sortCategories(this.categories().filter((c) => c.is_active)),
   );
 
   private loading: Promise<void> | null = null;
@@ -88,9 +99,17 @@ export class BooksStore {
 
   private async load(): Promise<void> {
     try {
-      const user = await this.backend.currentUser();
+      let user = await this.backend.currentUser();
+      // Back after the idle limit, for example with the browser closed: sign in again.
+      if (user && !this.isDemo && isIdle(readLastActive())) {
+        await this.backend.signOut();
+        clearActive();
+        this.signedOutIdle.set(true);
+        user = null;
+      }
       this.user.set(user);
       if (!user) return;
+      if (!this.isDemo) markActive();
       const [profiles, businesses, categories, taxParameters] = await Promise.all([
         this.backend.select('profiles', { id: user.id }),
         this.backend.select('businesses', { owner_id: user.id }),
@@ -102,7 +121,7 @@ export class BooksStore {
       this.profile.set(profiles[0] ?? null);
       const business = businesses[0] ?? null;
       this.business.set(business);
-      this.categories.set(categories);
+      this.categoryRows.set(categories);
       if (business) await this.loadBusinessData(business.id);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
@@ -113,8 +132,8 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks, trips, connections] = await Promise.all(
-      [
+    const [accounts, transactions, rules, files, fileLinks, trips, connections, prefs] =
+      await Promise.all([
         this.backend.select('accounts', { business_id: businessId }),
         this.backend.select('transactions', { business_id: businessId }),
         this.backend.select('categorization_rules', { business_id: businessId }),
@@ -122,8 +141,9 @@ export class BooksStore {
         this.backend.select('transaction_files'),
         this.backend.select('mileage_logs', { business_id: businessId }),
         this.backend.select('bank_connections', { business_id: businessId }),
-      ],
-    );
+        this.backend.select('category_preferences', { business_id: businessId }),
+      ]);
+    this.categoryPrefs.set(prefs);
     this.trips.set(trips);
     this.connections.set(connections);
     this.accounts.set(accounts);
@@ -136,13 +156,19 @@ export class BooksStore {
 
   async signIn(email: string, password: string): Promise<void> {
     await this.backend.signIn(email, password);
+    markActive();
+    this.signedOutIdle.set(false);
     await this.reload();
   }
 
   async signOut(): Promise<void> {
     await this.backend.signOut();
+    clearActive();
     this.user.set(null);
+    this.profile.set(null);
     this.business.set(null);
+    this.categoryRows.set([]);
+    this.categoryPrefs.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
     this.rules.set([]);
@@ -513,6 +539,135 @@ export class BooksStore {
       });
       this.rules.update((list) => list.map((x) => (x.id === id ? u : x)));
     }
+  }
+
+  // ------------------------------------------------------------ categories
+
+  /** How many transactions, rules and files point at a category. */
+  categoryUsage(id: string): { transactions: number; rules: number; files: number } {
+    return {
+      transactions: this.transactions().filter(
+        (t) => t.category_id === id || t.suggested_category_id === id,
+      ).length,
+      rules: this.rules().filter((r) => r.set_category_id === id).length,
+      files: this.files().filter((f) => f.category_id === id).length,
+    };
+  }
+
+  /** Turns a category on or off for this business. */
+  async setCategoryEnabled(c: Category, enabled: boolean): Promise<void> {
+    if (!enabled && isRequiredCategory(c)) throw new Error(`${c.name} is always on`);
+    if (c.is_system) await this.savePreference(c, { enabled });
+    else await this.updateOwnCategory(c.id, { is_active: enabled });
+  }
+
+  /**
+   * Changes a category. For a system category only the name and the default
+   * business-use share are this business's to change; a blank name goes back to
+   * the standard one. Files in the category's folder move with a new name.
+   */
+  async updateCategory(
+    c: Category,
+    patch: Partial<
+      Pick<Category, 'name' | 'default_business_use_pct' | 'deductible_pct' | 'notes'>
+    >,
+  ): Promise<void> {
+    const oldFolder = this.folderName(c);
+    if (c.is_system) {
+      const base = this.categoryRows().find((r) => r.id === c.id)!;
+      const name = patch.name?.trim();
+      const pct = patch.default_business_use_pct;
+      await this.savePreference(c, {
+        ...(patch.name !== undefined ? { name: name && name !== base.name ? name : null } : {}),
+        ...(pct !== undefined
+          ? { default_business_use_pct: pct === base.default_business_use_pct ? null : pct }
+          : {}),
+      });
+    } else {
+      await this.updateOwnCategory(c.id, {
+        ...patch,
+        ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      });
+    }
+    const now = this.categoryById().get(c.id)!;
+    if (oldFolder && now.name !== c.name) await this.moveFolder(oldFolder, this.folderName(now)!);
+  }
+
+  /** Adds the business's own category under a system category, with its tax line. */
+  async addCategory(input: {
+    name: string;
+    parent_id: string;
+    deductible_pct: number;
+    default_business_use_pct: number;
+    notes: string | null;
+  }): Promise<Category> {
+    const b = this.requireBusiness();
+    const parent = this.categoryRows().find((c) => c.id === input.parent_id);
+    if (!parent) throw new Error('Choose where the category reports');
+    const [row] = await this.backend.insert('categories', [
+      {
+        business_id: b.id,
+        parent_id: parent.id,
+        name: input.name.trim(),
+        kind: parent.kind,
+        schedule_c_line: parent.schedule_c_line,
+        form_1120s_line: parent.form_1120s_line,
+        deductible_pct: input.deductible_pct,
+        default_business_use_pct: input.default_business_use_pct,
+        notes: input.notes?.trim() || null,
+        is_system: false,
+        is_active: true,
+        sort_order: parent.sort_order,
+      },
+    ]);
+    this.categoryRows.update((l) => [...l, row]);
+    return row;
+  }
+
+  /** Deletes the business's own category; one that is in use can only be turned off. */
+  async deleteCategory(c: Category): Promise<void> {
+    if (c.is_system) throw new Error('Standard categories can only be turned off');
+    const u = this.categoryUsage(c.id);
+    if (u.transactions || u.rules || u.files)
+      throw new Error(`${c.name} is in use, so turn it off instead`);
+    await this.backend.remove('categories', { id: c.id });
+    this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
+  }
+
+  private async savePreference(
+    c: Category,
+    patch: Partial<Pick<CategoryPreference, 'enabled' | 'name' | 'default_business_use_pct'>>,
+  ): Promise<void> {
+    const b = this.requireBusiness();
+    const existing = this.categoryPrefs().find((p) => p.category_id === c.id);
+    if (existing) {
+      const p = await this.backend.update('category_preferences', existing.id, patch);
+      this.categoryPrefs.update((l) => l.map((x) => (x.id === p.id ? p : x)));
+    } else {
+      const [p] = await this.backend.insert('category_preferences', [
+        { business_id: b.id, category_id: c.id, enabled: c.is_active, ...patch },
+      ]);
+      this.categoryPrefs.update((l) => [...l, p]);
+    }
+  }
+
+  private async updateOwnCategory(id: string, patch: Partial<Category>): Promise<void> {
+    const row = await this.backend.update('categories', id, patch);
+    this.categoryRows.update((l) => l.map((x) => (x.id === id ? row : x)));
+  }
+
+  /** The category's own file folder, if it has one. */
+  private folderName(c: Category): string | null {
+    const f = folderForCategory(c);
+    return f.startsWith('Income/') || f.startsWith('Expenses/') ? f : null;
+  }
+
+  private async moveFolder(from: string, to: string): Promise<void> {
+    const moving = this.files().filter(
+      (f) => f.folder_path === from || f.folder_path.startsWith(from + '/'),
+    );
+    for (const f of moving)
+      await this.updateFile(f.id, { folder_path: to + f.folder_path.slice(from.length) });
   }
 
   requireBusiness(): Business {

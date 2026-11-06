@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { BooksStore } from './books.store';
+import { isGuest } from './guest';
 
 // inject() only works before the first await, so guards grab what they need up front.
 
@@ -17,5 +18,9 @@ export const setupDone: CanActivateFn = async () => {
   const store = inject(BooksStore);
   const router = inject(Router);
   await store.init();
+  if (isGuest() && !store.setupDone()) {
+    const { setUpGuestBooks } = await import('../data/guest-setup');
+    await setUpGuestBooks(store);
+  }
   return store.setupDone() ? true : router.parseUrl('/setup');
 };

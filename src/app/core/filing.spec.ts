@@ -1,4 +1,4 @@
-import systemCategories from '../data/systemCategories.json';
+import systemCategories from '../data/categories.generated.json';
 import {
   allFolders,
   categoryForFolder,
