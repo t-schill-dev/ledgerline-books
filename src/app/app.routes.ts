@@ -22,9 +22,22 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       placeholder('dashboard', 'Dashboard'),
-      placeholder('review', 'Review queue'),
-      placeholder('income', 'Income'),
-      placeholder('expenses', 'Expenses'),
+      {
+        path: 'review',
+        loadComponent: () => import('./pages/review/review').then((m) => m.Review),
+      },
+      {
+        path: 'income',
+        data: { kind: 'income' },
+        loadComponent: () =>
+          import('./pages/transactions/transactions').then((m) => m.Transactions),
+      },
+      {
+        path: 'expenses',
+        data: { kind: 'expense' },
+        loadComponent: () =>
+          import('./pages/transactions/transactions').then((m) => m.Transactions),
+      },
       {
         path: 'accounts',
         loadComponent: () => import('./pages/accounts/accounts').then((m) => m.Accounts),
@@ -35,7 +48,10 @@ export const routes: Routes = [
       },
       placeholder('files', 'Files'),
       placeholder('reports', 'Reports'),
-      placeholder('settings', 'Settings'),
+      {
+        path: 'settings',
+        loadComponent: () => import('./pages/settings/settings').then((m) => m.Settings),
+      },
       { path: 'more', loadComponent: () => import('./pages/more').then((m) => m.More) },
     ],
   },

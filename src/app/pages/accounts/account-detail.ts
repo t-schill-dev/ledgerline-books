@@ -7,10 +7,12 @@ import { PageHead } from '../../layout/page-head';
 import { AccountForm, accountTypeLabel } from '../../shared/account-form';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
+import { TxnDrawer } from '../../shared/txn-drawer';
+import { TxnTable } from '../../shared/txn-table';
 
 @Component({
   selector: 'app-account-detail',
-  imports: [RouterLink, PageHead, AccountForm, Modal],
+  imports: [RouterLink, PageHead, AccountForm, Modal, TxnTable, TxnDrawer],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './account-detail.html',
 })
@@ -23,6 +25,10 @@ export class AccountDetail {
     this.store.accounts().find((a) => a.id === this.id()),
   );
   protected readonly editing = signal(false);
+  protected readonly open = signal<string | null>(null);
+  protected readonly rows = computed(() =>
+    this.store.ledger().filter((t) => t.account_id === this.id()),
+  );
   protected readonly money = money;
   protected readonly longDate = longDate;
   protected readonly typeLabel = accountTypeLabel;

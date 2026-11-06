@@ -1,0 +1,81 @@
+<app-page-head title="Settings" sub="Rules, categories, connections and backups." />
+<div class="grid g-2e">
+  <div class="panel" style="grid-column: 1/-1">
+    <div class="panel-h">
+      <h2>Rules</h2>
+      <button class="btn sm" type="button" (click)="editing.set('new')">New rule</button>
+    </div>
+    <p class="sub" style="margin-bottom: 10px">
+      Rules run first on every new transaction. A match sets the suggested category, and the
+      transaction still waits in Review for you to accept, unless the rule files it automatically.
+    </p>
+    @if (rules().length) {
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Then category</th>
+              <th class="hide-sm">Created</th>
+              <th class="amt">Used</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rules(); track r.id) {
+              <tr>
+                <td>
+                  {{ describe(r) }}
+                  @if (r.account_id) {
+                    · {{ accountName(r.account_id) }}
+                  }
+                  @if (r.auto_accept) {
+                    <span class="pill ok">Auto-file</span>
+                  }
+                </td>
+                <td>{{ store.categoryName(r.set_category_id) }}</td>
+                <td class="hide-sm num">{{ shortDate(r.created_at.slice(0, 10)) }}</td>
+                <td class="amt num">{{ r.times_applied }}</td>
+                <td class="amt">
+                  <button class="btn sm" type="button" (click)="editing.set(r)">Edit</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty">
+        No rules yet. Use "Make rule" on a transaction in Review, or add one here.
+      </div>
+    }
+  </div>
+  <div class="panel" style="grid-column: 1/-1">
+    <div class="panel-h"><h2>Categories</h2></div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>Schedule C line</th>
+            <th class="amt">Deductible</th>
+            <th class="amt hide-sm">Default business use</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of plCategories(); track c.id) {
+            <tr>
+              <td>{{ c.name }}</td>
+              <td class="num">{{ c.schedule_c_line }}</td>
+              <td class="amt num">{{ c.deductible_pct }}%</td>
+              <td class="amt num hide-sm">{{ c.default_business_use_pct }}%</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+@if (editing()) {
+  <app-rule-dialog [rule]="editRule()" (closed)="editing.set(null)" />
+}

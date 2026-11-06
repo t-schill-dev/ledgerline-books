@@ -29,6 +29,17 @@
       ><span class="val" style="font-size: 20px">{{ typeLabel(a.type) }}</span>
     </div>
   </div>
+  <div class="panel">
+    <div class="panel-h"><h2>Transactions</h2></div>
+    <app-txn-table
+      [rows]="rows()"
+      emptyText="No transactions on this account yet."
+      (opened)="open.set($event)"
+    />
+  </div>
+  @if (open(); as tid) {
+    <app-txn-drawer [txnId]="tid" (closed)="open.set(null)" />
+  }
   @if (editing()) {
     <app-modal title="Edit account" (closed)="editing.set(false)">
       <app-account-form [account]="a" (saved)="save($event)" (cancelled)="editing.set(false)" />
