@@ -8,6 +8,7 @@ import {
   CategorizationRule,
   Category,
   FilingStatus,
+  ImportBatch,
   Profile,
   Transaction,
 } from './models';
@@ -254,6 +255,24 @@ export class BooksStore {
   /** Transactions are kept for 7 years, so "delete" only hides them. */
   deleteTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { deleted_at: new Date().toISOString() });
+  }
+
+  /** Column map saved by the last import into this account, so the next one skips mapping. */
+  async lastColumnMap(accountId: string): Promise<Record<string, unknown> | null> {
+    const batches = await this.backend.select('import_batches', { account_id: accountId });
+    return batches.sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.column_map ?? null;
+  }
+
+  async recordImport(batch: Partial<ImportBatch>): Promise<ImportBatch> {
+    const b = this.requireBusiness();
+    const [created] = await this.backend.insert('import_batches', [
+      { ...batch, business_id: b.id },
+    ]);
+    return created;
+  }
+
+  updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
+    return this.backend.update('import_batches', id, patch);
   }
 
   // ------------------------------------------------------------ rules

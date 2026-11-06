@@ -1,0 +1,140 @@
+import Papa from 'papaparse';
+import { cents } from './format';
+
+export interface ColumnMap {
+  date: number;
+  description: number;
+  /** One signed amount column, or separate debit and credit columns. */
+  amount: number | null;
+  debit: number | null;
+  credit: number | null;
+  /** Some card exports show purchases as positive numbers. */
+  flipSign: boolean;
+}
+
+export interface ParsedCsv {
+  header: string[];
+  rows: string[][];
+}
+
+export interface ImportRow {
+  line: number;
+  date: string | null;
+  description: string;
+  amount: number | null;
+  externalId: string;
+  error: string | null;
+}
+
+export function parseCsv(text: string): ParsedCsv {
+  const result = Papa.parse<string[]>(text.replace(/^﻿/, ''), { skipEmptyLines: 'greedy' });
+  const all = result.data.map((r) => r.map((c) => (c ?? '').trim()));
+  // Some banks put account info above the header; the header is the first row with 3+ filled cells.
+  const start = Math.max(
+    0,
+    all.findIndex((r) => r.filter(Boolean).length >= 3),
+  );
+  const [header = [], ...rows] = all.slice(start);
+  return { header, rows: rows.filter((r) => r.some(Boolean)) };
+}
+
+/** Guesses which columns hold the date, description and amount from the header names. */
+export function guessColumns(header: string[]): ColumnMap {
+  const h = header.map((x) => x.toLowerCase());
+  const find = (...words: string[]) => {
+    for (const w of words) {
+      const i = h.findIndex((x) => x.includes(w));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+  const date = find('posted date', 'posting date', 'transaction date', 'date');
+  const description = find('description', 'payee', 'merchant', 'memo', 'name', 'details');
+  const amount = find('amount');
+  const debit = find('debit', 'withdrawal', 'money out');
+  const credit = find('credit', 'deposit', 'money in');
+  const split = amount < 0 && debit >= 0 && credit >= 0;
+  return {
+    date: Math.max(0, date),
+    description: description >= 0 ? description : Math.min(1, header.length - 1),
+    amount: split ? null : amount >= 0 ? amount : Math.min(2, header.length - 1),
+    debit: split ? debit : null,
+    credit: split ? credit : null,
+    flipSign: false,
+  };
+}
+
+/** Accepts 2026-10-22, 10/22/2026, 10/22/26, 22.10.2026 and "Oct 22, 2026". */
+export function parseDate(s: string): string | null {
+  const t = s.trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(+m[1], +m[2], +m[3]);
+  m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (m) return iso(year(+m[3]), +m[1], +m[2]);
+  m = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
+  if (m) return iso(year(+m[3]), +m[2], +m[1]);
+  const d = new Date(t);
+  return isNaN(d.getTime()) ? null : iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+/** Accepts $1,234.56, -12.00, (12.00) and 12.00- . */
+export function parseAmount(s: string): number | null {
+  let t = s.trim();
+  if (!t) return null;
+  const negative = /^\(.*\)$/.test(t) || t.endsWith('-') || t.startsWith('-');
+  t = t.replace(/[()$,\s+-]/g, '').replace(/[A-Z]{3}$/i, '');
+  if (!/^\d*\.?\d+$/.test(t)) return null;
+  return cents(negative ? -Number(t) : Number(t));
+}
+
+/** Applies a column map. Rows that can't be read keep an error message. */
+export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
+  const seen = new Map<string, number>();
+  return csv.rows.map((r, i) => {
+    const date = parseDate(r[map.date] ?? '');
+    const description = (r[map.description] ?? '').replace(/\s+/g, ' ').trim();
+    let amount: number | null;
+    if (map.amount != null) {
+      amount = parseAmount(r[map.amount] ?? '');
+    } else {
+      const out = parseAmount(r[map.debit ?? -1] ?? '');
+      const inn = parseAmount(r[map.credit ?? -1] ?? '');
+      amount = out == null && inn == null ? null : cents(Math.abs(inn ?? 0) - Math.abs(out ?? 0));
+    }
+    if (amount != null && map.flipSign) amount = -amount;
+    // Same date, amount and text in one file are numbered, so re-importing an
+    // overlapping statement skips them but two real identical charges both count.
+    const key = `${date}|${amount}|${description.toLowerCase()}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    const error = !date
+      ? 'Date not readable'
+      : amount == null
+        ? 'Amount not readable'
+        : !description
+          ? 'No description'
+          : null;
+    return { line: i + 2, date, description, amount, externalId: `csv:${key}|${n}`, error };
+  });
+}
+
+function year(y: number): number {
+  return y < 100 ? 2000 + y : y;
+}
+
+function iso(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+export const SAMPLE_CSV = `Posted Date,Description,Amount,Balance
+10/27/2026,SQ *KINKOS PRINT 4471,-129.00,
+10/28/2026,ACH DEPOSIT NSD INV-2740,"3,300.00",
+10/28/2026,ZOOM.US 888-799-9666 CA,-15.99,
+10/29/2026,TST* BLUE DOOR CAFE,-38.40,
+10/29/2026,ONLINE TRANSFER TO PERSONAL CHK,"-3,000.00",
+10/30/2026,STAPLES 001190,-46.12,
+10/30/2026,ADOBE *CREATIVE CLOUD,-59.99,
+10/31/2026,MONTHLY SERVICE FEE,-12.00,
+10/31/2026,BAD ROW WITHOUT AMOUNT,,
+`;

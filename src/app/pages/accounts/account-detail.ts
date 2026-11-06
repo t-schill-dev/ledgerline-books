@@ -5,6 +5,7 @@ import { longDate, money } from '../../core/format';
 import { Account } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
 import { AccountForm, accountTypeLabel } from '../../shared/account-form';
+import { ImportDialog } from '../../shared/import-dialog';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -12,13 +13,14 @@ import { TxnTable } from '../../shared/txn-table';
 
 @Component({
   selector: 'app-account-detail',
-  imports: [RouterLink, PageHead, AccountForm, Modal, TxnTable, TxnDrawer],
+  imports: [RouterLink, PageHead, AccountForm, Modal, TxnTable, TxnDrawer, ImportDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './account-detail.html',
 })
 export class AccountDetail {
   /** Route parameter :id. */
   readonly id = input.required<string>();
+  protected readonly importing = signal(false);
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly account = computed(() =>
