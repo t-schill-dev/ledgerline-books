@@ -180,3 +180,5 @@ a.nav-btn{text-decoration:none}
 .side-foot .btn{justify-self:start;color:var(--fg)}
 .auth{max-width:400px;margin:8vh auto;display:grid;gap:16px}
 .field input:invalid:not(:placeholder-shown){border-color:var(--expense)}
+/* Routed pages render inside their host element; give it the page rhythm. */
+.wrap > :not(router-outlet){display:grid;gap:18px;align-content:start;min-width:0}
