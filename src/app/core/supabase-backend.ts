@@ -1,3 +1,4 @@
+import { APP_CONFIG } from './app-config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { AuthUser, Backend } from './backend';
 import { TableName, Tables } from './models';
@@ -90,7 +91,11 @@ export class SupabaseBackend implements Backend {
   async fileUrl(path: string, downloadName?: string): Promise<string> {
     const { data, error } = await this.db.storage
       .from(BUCKET)
-      .createSignedUrl(path, 300, downloadName ? { download: downloadName } : undefined);
+      .createSignedUrl(
+        path,
+        APP_CONFIG.signedUrlSeconds,
+        downloadName ? { download: downloadName } : undefined,
+      );
     if (error) throw error;
     return data.signedUrl;
   }
@@ -113,6 +118,8 @@ const NUMERIC = new Set([
   'other_income_estimate',
   'miles',
   'rate_per_mile',
+  'value',
+  'tax_year',
 ]);
 function numeric<T>(row: T): T {
   const r = row as Record<string, unknown>;

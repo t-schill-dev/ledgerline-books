@@ -1,6 +1,6 @@
-import taxParameters from '../data/taxParameters.json';
+import { APP_CONFIG } from './app-config';
 import { normalize } from './categorize';
-import { Category, FileRecord, FilingStatus, Transaction } from './models';
+import { Category, FileRecord, FilingStatus, TaxParameter, Transaction } from './models';
 
 /**
  * Year-to-date totals, Schedule C lines and a federal tax estimate for a
@@ -8,8 +8,21 @@ import { Category, FileRecord, FilingStatus, Transaction } from './models';
  * the dashboard and reports say so and point the owner to their CPA.
  */
 
-type ParamTable = Record<string, Record<string, Record<string, number | string>>>;
-const TABLE = taxParameters as unknown as ParamTable;
+/** year -> code -> filing status -> value */
+type ParamTable = Map<number, Map<string, Map<string, number | string>>>;
+
+/** Indexes tax_parameters rows (the database is the source of truth). */
+function index(rows: readonly TaxParameter[]): ParamTable {
+  const table: ParamTable = new Map();
+  for (const r of rows) {
+    const year = table.get(r.tax_year) ?? new Map();
+    const code = year.get(r.code) ?? new Map();
+    code.set(r.filing_status, r.value ?? r.value_text ?? '');
+    year.set(r.code, code);
+    table.set(r.tax_year, year);
+  }
+  return table;
+}
 
 export interface TaxParams {
   year: number;
@@ -22,31 +35,36 @@ export interface TaxParams {
   qbiThreshold: number;
   stdDeduction: number;
   nec1099Threshold: number;
+  /** No SE tax below this much net SE earnings. */
+  seMinEarnings: number;
   brackets: [number, number][];
   dueDates: string[];
 }
 
 /** Parameters for a tax year, falling back to the latest year on file. */
-export function taxParams(year: number, status: FilingStatus): TaxParams {
-  const years = Object.keys(TABLE).map(Number).sort();
+export function taxParams(
+  rows: readonly TaxParameter[],
+  year: number,
+  status: FilingStatus,
+): TaxParams {
+  const table = index(rows);
+  const years = [...table.keys()].sort((a, b) => a - b);
+  if (!years.length) throw new Error('No tax figures loaded from the tax_parameters table');
   const y = years.includes(year) ? year : (years.filter((x) => x <= year).at(-1) ?? years[0]);
-  const t = TABLE[String(y)];
+  const t = table.get(y)!;
   // Married filing separately has no rows of its own; its brackets match single
   // except at the very top, which is close enough for an estimate.
   const fs = status === 'mfs' ? 'single' : status;
   const v = (code: string): number => {
-    const row = t[code] ?? {};
-    return Number(row[fs] ?? row['all'] ?? row['single'] ?? 0);
+    const row = t.get(code);
+    return Number(row?.get(fs) ?? row?.get('all') ?? row?.get('single') ?? 0);
   };
-  const tops = [
-    'BRACKET_10_TOP',
-    'BRACKET_12_TOP',
-    'BRACKET_22_TOP',
-    'BRACKET_24_TOP',
-    'BRACKET_32_TOP',
-    'BRACKET_35_TOP',
-  ];
-  const rates = [0.1, 0.12, 0.22, 0.24, 0.32, 0.35];
+  // BRACKET_22_TOP is the top of the 22% bracket; the rate comes from the code.
+  const brackets = [...t.keys()]
+    .map((code) => code.match(/^BRACKET_(\d+)_TOP$/))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => [v(m[0]), Number(m[1]) / 100] as [number, number])
+    .sort((a, b) => a[1] - b[1]);
   return {
     year: y,
     mileageRate: v('MILEAGE_RATE'),
@@ -58,8 +76,9 @@ export function taxParams(year: number, status: FilingStatus): TaxParams {
     qbiThreshold: v('QBI_THRESHOLD'),
     stdDeduction: v('STD_DEDUCTION'),
     nec1099Threshold: v('FORM_1099_NEC_THRESHOLD'),
-    brackets: [...tops.map((c, i) => [v(c), rates[i]] as [number, number]), [Infinity, 0.37]],
-    dueDates: [1, 2, 3, 4].map((q) => String(t[`EST_TAX_DUE_Q${q}`]?.['all'] ?? '')),
+    seMinEarnings: v('SE_MIN_EARNINGS'),
+    brackets: [...brackets, [Infinity, v('BRACKET_TOP_RATE')]],
+    dueDates: [1, 2, 3, 4].map((q) => String(t.get(`EST_TAX_DUE_Q${q}`)?.get('all') ?? '')),
   };
 }
 
@@ -169,12 +188,12 @@ export function incomeTax(taxable: number, brackets: [number, number][]): number
 }
 
 export function marginalRate(taxable: number, brackets: [number, number][]): number {
-  return brackets.find(([top]) => taxable <= top)?.[1] ?? 0.37;
+  return (brackets.find(([top]) => taxable <= top) ?? brackets.at(-1))?.[1] ?? 0;
 }
 
 function seTax(profit: number, p: TaxParams): number {
   const base = Math.max(0, profit) * p.seFactor;
-  if (base < 400) return 0;
+  if (base < p.seMinEarnings) return 0;
   return Math.min(base, p.ssWageBase) * p.ssRate + base * p.medicareRate;
 }
 
@@ -221,7 +240,8 @@ export function estimateTax(
   const nextDue = upcoming.length ? { ...upcoming[0], amount: remaining / upcoming.length } : null;
 
   const D = totals.deductible;
-  const savedSe = proj * p.seFactor >= 400 ? D * p.seFactor * (p.ssRate + p.medicareRate) : 0;
+  const savedSe =
+    proj * p.seFactor >= p.seMinEarnings ? D * p.seFactor * (p.ssRate + p.medicareRate) : 0;
   const savedIncome = Math.max(0, (D - savedSe / 2) * (qbiLimited ? 1 : 1 - p.qbiRate) * m);
 
   return {
@@ -317,7 +337,7 @@ export function vendors1099(
   year: number,
   threshold: number,
 ): Vendor1099[] {
-  const codes = new Set(['contract_labor', 'legal', 'commissions']);
+  const codes = new Set<string>(APP_CONFIG.nec1099CategoryCodes);
   const ids = new Set(categories.filter((c) => c.code && codes.has(c.code)).map((c) => c.id));
   const paid = new Map<string, { name: string; amount: number }>();
   for (const t of ledger) {
@@ -340,8 +360,17 @@ export function vendors1099(
     .sort((a, b) => b.paid - a.paid);
 }
 
-/** 1099-NEC deadline: January 31, moved to the next weekday when it falls on a weekend. */
-export function necDueDate(taxYear: number): string {
+/**
+ * 1099-NEC deadline. Uses FORM_1099_NEC_DUE from the tax parameters when the year is
+ * on file; otherwise January 31, moved to the next weekday when it falls on a weekend.
+ */
+export function necDueDate(rows: readonly TaxParameter[], taxYear: number): string {
+  const onFile = String(
+    rows.find(
+      (r) => r.tax_year === taxYear && r.code === 'FORM_1099_NEC_DUE' && r.filing_status === 'all',
+    )?.value_text ?? '',
+  );
+  if (onFile) return onFile;
   const d = new Date(Date.UTC(taxYear + 1, 0, 31));
   const dow = d.getUTCDay();
   if (dow === 6) d.setUTCDate(d.getUTCDate() + 2);

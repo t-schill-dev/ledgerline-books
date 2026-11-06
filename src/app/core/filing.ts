@@ -1,3 +1,4 @@
+import { APP_CONFIG } from './app-config';
 import { payeeFromDescription, suggest } from './categorize';
 import { Category, CategorizationRule, FileRecord, Transaction } from './models';
 
@@ -124,7 +125,7 @@ function vendorFromName(base: string): string {
   return /[a-z]{3,}/i.test(cleaned) ? payeeFromDescription(cleaned) : '';
 }
 
-/** A transaction with the same amount (either sign) within three days. */
+/** A transaction with the same amount (either sign) within APP_CONFIG.receiptMatchDays. */
 export function matchTransaction(
   amount: number | null,
   date: string,
@@ -135,7 +136,7 @@ export function matchTransaction(
   const hit = ledger
     .filter((t) => Math.abs(Math.abs(t.amount) - Math.abs(amount)) < 0.005)
     .map((t) => ({ t, gap: Math.abs(Date.parse(t.txn_date) - day) }))
-    .filter((x) => x.gap <= 3 * 864e5)
+    .filter((x) => x.gap <= APP_CONFIG.receiptMatchDays * 864e5)
     .sort((a, b) => a.gap - b.gap)[0];
   return hit?.t.id ?? null;
 }
@@ -260,10 +261,10 @@ export const KIND_LABEL: Record<FileKind, string> = {
   other: 'Document',
 };
 
-/** Files are kept seven years from the document date. */
+/** Files are kept APP_CONFIG.recordRetentionYears from the document date. */
 export function retainUntil(docDate: string): string {
   const [y, m, d] = docDate.split('-');
-  return `${Number(y) + 7}-${m}-${d}`;
+  return `${Number(y) + APP_CONFIG.recordRetentionYears}-${m}-${d}`;
 }
 
 export async function sha256(blob: Blob): Promise<string> {

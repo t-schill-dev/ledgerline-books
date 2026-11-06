@@ -1,16 +1,20 @@
 import systemCategories from '../data/systemCategories.json';
-import { Category, Transaction } from './models';
+import taxRows from '../data/tax-parameters.generated.json';
+import { Category, TaxParameter, Transaction } from './models';
 import {
   estimateTax,
   incomeTax,
   necDueDate,
   scheduleC,
-  taxParams,
+  taxParams as taxParamsFor,
   vendors1099,
   yearTotals,
 } from './tax';
 
 const categories = systemCategories as unknown as Category[];
+const rows = taxRows as TaxParameter[];
+const taxParams = (year: number, status: Parameters<typeof taxParamsFor>[2]) =>
+  taxParamsFor(rows, year, status);
 const cat = (code: string) => categories.find((c) => c.code === code)!.id;
 let n = 0;
 const txn = (date: string, amount: number, code: string, extra: Partial<Transaction> = {}) =>
@@ -58,6 +62,18 @@ describe('tax', () => {
     expect(incomeTax(50400, p.brackets)).toBeCloseTo(1240 + 38000 * 0.12);
   });
 
+  it('refuses to estimate without tax figures', () => {
+    expect(() => taxParamsFor([], 2026, 'single')).toThrow(/No tax figures/);
+  });
+
+  it('reads brackets and the SE floor from the tax_parameters rows', () => {
+    const p = taxParams(2026, 'mfj');
+    expect(p.brackets.map(([, r]) => r)).toEqual([0.1, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37]);
+    expect(p.brackets[0][0]).toBe(24800);
+    expect(p.brackets.at(-1)![0]).toBe(Infinity);
+    expect(p.seMinEarnings).toBe(400);
+  });
+
   it('estimates federal tax for a full year', () => {
     const totals = yearTotals(ledger, categories, 2026);
     const e = estimateTax(totals, {
@@ -95,7 +111,7 @@ describe('tax', () => {
   });
 
   it('moves the 1099-NEC deadline off weekends', () => {
-    expect(necDueDate(2026)).toBe('2027-02-01'); // Jan 31, 2027 is a Sunday
-    expect(necDueDate(2024)).toBe('2025-01-31');
+    expect(necDueDate(rows, 2026)).toBe('2027-02-01'); // Jan 31, 2027 is a Sunday
+    expect(necDueDate(rows, 2024)).toBe('2025-01-31');
   });
 });

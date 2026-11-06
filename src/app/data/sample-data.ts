@@ -1,6 +1,6 @@
 import { BooksStore } from '../core/books.store';
 import { cents } from '../core/format';
-import { Account, Transaction } from '../core/models';
+import { Account, BankConnection, Transaction } from '../core/models';
 
 /**
  * Demo-mode sample year for a training and consulting business: client deposits,
@@ -26,6 +26,8 @@ export async function loadSampleData(store: BooksStore): Promise<number> {
     mask_last4: '5512',
     opening_balance: 0,
   });
+
+  await sampleConnections(store, [checking, savings], [card]);
 
   const cat = (code: string) => store.categoryByCode().get(code)!.id;
   let seed = 7;
@@ -177,4 +179,31 @@ async function ensureAccount(
       opening_balance_date: `${new Date().getFullYear()}-01-01`,
     })
   );
+}
+
+/** Two pretend bank feeds so Settings has something to show in demo mode. */
+async function sampleConnections(
+  store: BooksStore,
+  bank: Account[],
+  cards: Account[],
+): Promise<void> {
+  if (store.connections().length) return;
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const feeds: [string, Account[], Partial<BankConnection>][] = [
+    ['First Coast Bank', bank, { status: 'active', last_synced_at: hoursAgo(3) }],
+    [
+      'Harbor Card Services',
+      cards,
+      {
+        status: 'needs_reauth',
+        last_synced_at: hoursAgo(26 * 24),
+        last_error: 'The bank asked you to sign in again',
+      },
+    ],
+  ];
+  for (const [name, accounts, fields] of feeds) {
+    const c = await store.addConnection({ provider: 'teller', institution_name: name, ...fields });
+    for (const a of accounts)
+      await store.updateAccount(a.id, { bank_connection_id: c.id, source: 'teller' });
+  }
 }

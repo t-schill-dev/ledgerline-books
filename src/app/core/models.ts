@@ -165,6 +165,20 @@ export interface BankConnection {
   created_at: string;
 }
 
+/** One run of the database backup job (written by the job, read-only in the app). */
+export interface Backup {
+  id: Id;
+  started_at: string;
+  finished_at: string | null;
+  kind: 'weekly' | 'monthly' | 'manual';
+  file_name: string | null;
+  size_bytes: number | null;
+  destination: string | null;
+  status: 'success' | 'failed';
+  retain_until: string | null;
+  restore_tested_at: string | null;
+}
+
 export interface EstimatedPayment {
   id: Id;
   business_id: Id;
@@ -188,6 +202,15 @@ export interface MileageLog {
   rate_per_mile: number;
 }
 
+/** One tax figure for a year (rates, thresholds, brackets, due dates). */
+export interface TaxParameter {
+  tax_year: number;
+  code: string;
+  filing_status: string;
+  value: number | null;
+  value_text: string | null;
+}
+
 /** Tables the app reads and writes through a backend. */
 export interface Tables {
   profiles: Profile;
@@ -202,5 +225,7 @@ export interface Tables {
   bank_connections: BankConnection;
   estimated_payments: EstimatedPayment;
   mileage_logs: MileageLog;
+  backups: Backup;
+  tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;
