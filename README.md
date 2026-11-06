@@ -23,7 +23,7 @@ npm test           # unit tests
 npm run test:db    # applies migrations to a throwaway Postgres 16 and runs RLS tests
 ```
 
-Without Supabase settings the app runs in **demo mode**: everything is stored in your browser (localStorage and IndexedDB) and nothing leaves your computer.
+The app connects to the Supabase project in `config/supabase.json` (URL and publishable key; both are public by design and row-level security protects the data). `SUPABASE_URL` / `SUPABASE_ANON_KEY` environment variables override it. Run with `DEMO=1` (for example `DEMO=1 npm start`) for **demo mode**: everything is stored in your browser (localStorage and IndexedDB) and nothing leaves your computer.
 
 ## Connect Supabase
 
@@ -46,7 +46,7 @@ The app is served as static assets from a Cloudflare Worker (`wrangler.jsonc`). 
 - Deploy command: `npx wrangler deploy`
 - Non-production branch deploy command: `npx wrangler preview` (the default)
 - Builds for non-production branches: on (gives `uat` its own preview URL)
-- Variables: `SUPABASE_URL` and `SUPABASE_ANON_KEY` (leave them out to run in demo mode). Node 24 comes from `.node-version`.
+- Variables: none needed; the Supabase URL and key come from `config/supabase.json`. Node 24 comes from `.node-version`.
 
 Set the production branch to `main`. To keep previews private, turn on Cloudflare Access for the Worker's preview URLs.
 
