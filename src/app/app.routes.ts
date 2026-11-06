@@ -2,12 +2,6 @@ import { Routes } from '@angular/router';
 import { setupDone, signedIn } from './core/guards';
 import { Shell } from './layout/shell';
 
-const placeholder = (path: string, title: string) => ({
-  path,
-  data: { title },
-  loadComponent: () => import('./pages/placeholder').then((m) => m.Placeholder),
-});
-
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login) },
   {
@@ -21,7 +15,10 @@ export const routes: Routes = [
     canActivate: [signedIn, setupDone],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
-      placeholder('dashboard', 'Dashboard'),
+      {
+        path: 'dashboard',
+        loadComponent: () => import('./pages/dashboard/dashboard').then((m) => m.Dashboard),
+      },
       {
         path: 'review',
         loadComponent: () => import('./pages/review/review').then((m) => m.Review),
@@ -50,7 +47,10 @@ export const routes: Routes = [
         path: 'files',
         loadComponent: () => import('./pages/files/files').then((m) => m.Files),
       },
-      placeholder('reports', 'Reports'),
+      {
+        path: 'reports',
+        loadComponent: () => import('./pages/reports/reports').then((m) => m.Reports),
+      },
       {
         path: 'settings',
         loadComponent: () => import('./pages/settings/settings').then((m) => m.Settings),

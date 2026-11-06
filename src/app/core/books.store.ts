@@ -8,6 +8,7 @@ import {
   CategorizationRule,
   Category,
   FileRecord,
+  MileageLog,
   FilingStatus,
   ImportBatch,
   Profile,
@@ -36,6 +37,7 @@ export class BooksStore {
   readonly rules = signal<CategorizationRule[]>([]);
   readonly files = signal<FileRecord[]>([]);
   readonly fileLinks = signal<TransactionFile[]>([]);
+  readonly trips = signal<MileageLog[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
@@ -103,13 +105,15 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks] = await Promise.all([
+    const [accounts, transactions, rules, files, fileLinks, trips] = await Promise.all([
       this.backend.select('accounts', { business_id: businessId }),
       this.backend.select('transactions', { business_id: businessId }),
       this.backend.select('categorization_rules', { business_id: businessId }),
       this.backend.select('files', { business_id: businessId }),
       this.backend.select('transaction_files'),
+      this.backend.select('mileage_logs', { business_id: businessId }),
     ]);
+    this.trips.set(trips);
     this.accounts.set(accounts);
     this.transactions.set(transactions);
     this.rules.set(rules);
@@ -132,6 +136,7 @@ export class BooksStore {
     this.rules.set([]);
     this.files.set([]);
     this.fileLinks.set([]);
+    this.trips.set([]);
     this.loading = null;
   }
 
@@ -392,6 +397,26 @@ export class BooksStore {
   transactionFor(fileId: string): Transaction | undefined {
     const link = this.fileLinks().find((l) => l.file_id === fileId);
     return link ? this.transactions().find((t) => t.id === link.transaction_id) : undefined;
+  }
+
+  // ------------------------------------------------------------ mileage
+
+  async addTrip(input: Partial<MileageLog>): Promise<MileageLog> {
+    const b = this.requireBusiness();
+    const [trip] = await this.backend.insert('mileage_logs', [{ ...input, business_id: b.id }]);
+    this.trips.update((l) => [...l, trip]);
+    return trip;
+  }
+
+  async deleteTrip(id: string): Promise<void> {
+    await this.backend.remove('mileage_logs', { id });
+    this.trips.update((l) => l.filter((t) => t.id !== id));
+  }
+
+  async updateProfile(patch: Partial<Profile>): Promise<void> {
+    const user = this.user();
+    if (!user || !this.profile()) return;
+    this.profile.set(await this.backend.update('profiles', user.id, patch));
   }
 
   // ------------------------------------------------------------ rules
