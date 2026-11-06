@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Applies all migrations to a throwaway Postgres and runs the RLS tests.
-# Needs PostgreSQL 15+ binaries on PATH (initdb, pg_ctl, psql).
+# Needs PostgreSQL 15 or newer binaries on PATH (initdb, pg_ctl, psql).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=$(mktemp -d)
