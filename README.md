@@ -50,6 +50,32 @@ The app is served as static assets from a Cloudflare Worker (`wrangler.jsonc`). 
 
 Set the production branch to `main`. To keep previews private, turn on Cloudflare Access for the Worker's preview URLs.
 
+## Backups
+
+`.github/workflows/backup.yml` runs every Sunday. It dumps the database with `pg_dump`, encrypts the file with your passphrase (AES-256), checks that it decrypts, and uploads it to a private Cloudflare R2 bucket. The first Sunday of each month is kept as a monthly copy for about 13 months. Weekly copies are kept for 8 weeks. Each run is listed under Settings → Backups. Scheduled runs only start once the workflow is on `main`. Before that, use **Actions → Backup → Run workflow**.
+
+Setup, once:
+
+1. In Cloudflare, go to **R2** and create a bucket such as `ledgerline-backups`. Leave public access off.
+2. Under **R2 → Manage API tokens**, create a token with *Object Read & Write* on that bucket only.
+3. In GitHub, go to **Settings → Secrets and variables → Actions** and add these secrets:
+   - `SUPABASE_DB_URL`: Supabase → Project Settings → Database → Connection string (session pooler URI, with the password)
+   - `BACKUP_PASSPHRASE`: a long random passphrase. Keep a copy in your password manager. Without it the backups can't be opened.
+   - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
+
+Until the secrets exist, the workflow skips with a warning instead of failing.
+
+Restore a backup:
+
+```sh
+aws s3 cp s3://$R2_BUCKET/weekly/<file>.dump.gpg . --endpoint-url https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com
+gpg --decrypt <file>.dump.gpg > ledgerline.dump
+pg_restore --list ledgerline.dump | head          # look before restoring
+pg_restore --clean --if-exists --no-owner -d "$SUPABASE_DB_URL" ledgerline.dump
+```
+
+Receipts and statements in Supabase Storage aren't in the database dump. Download them from Files → Download all (.zip).
+
 ## Branches
 
 - `main`: production

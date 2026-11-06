@@ -1,0 +1,69 @@
+name: Backup
+
+# Weekly encrypted database backup to Cloudflare R2. Scheduled runs only start from
+# the default branch (main); use "Run workflow" to run one by hand.
+on:
+  schedule:
+    - cron: '17 7 * * 0' # Sundays 07:17 UTC
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Backup kind
+        type: choice
+        options: [manual, weekly, monthly]
+        default: manual
+
+concurrency: backup
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        id: ready
+        run: |
+          missing=()
+          for s in SUPABASE_DB_URL BACKUP_PASSPHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+            [ -n "${!s}" ] || missing+=("$s")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning::Backups are not set up yet. Missing secrets: ${missing[*]}"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install PostgreSQL 17 client
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Back up
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          BACKUP_KIND: ${{ inputs.kind }}
+        run: |
+          # Scheduled runs have no input: the first Sunday of the month is the monthly copy.
+          if [ -z "$BACKUP_KIND" ]; then
+            BACKUP_KIND=$([ "$(date -u +%d)" -le 7 ] && echo monthly || echo weekly)
+          fi
+          export BACKUP_KIND
+          scripts/backup.sh
