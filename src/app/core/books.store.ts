@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthUser, BACKEND } from './backend';
-import { Account, Business, Category, Profile } from './models';
+import { Account, Business, Category, FilingStatus, Profile } from './models';
 
 /**
  * App-wide state for the signed-in owner's books. Pages read the signals;
@@ -80,6 +80,75 @@ export class BooksStore {
     this.business.set(null);
     this.accounts.set([]);
     this.loading = null;
+  }
+
+  /** Creates or updates the owner profile and business from the setup wizard. */
+  async saveBusinessProfile(input: {
+    legal_name: string;
+    entity_type: Business['entity_type'];
+    tax_form: Business['tax_form'];
+    accounting_method: Business['accounting_method'];
+    full_name: string;
+    filing_status: FilingStatus;
+    state: string | null;
+  }): Promise<void> {
+    const user = this.user();
+    if (!user) throw new Error('Not signed in');
+    const profilePatch = {
+      full_name: input.full_name,
+      filing_status: input.filing_status,
+      state: input.state,
+    };
+    const profile = this.profile()
+      ? await this.backend.update('profiles', user.id, profilePatch)
+      : (await this.backend.insert('profiles', [{ id: user.id, ...profilePatch }]))[0];
+    this.profile.set(profile);
+
+    const businessPatch = {
+      legal_name: input.legal_name,
+      entity_type: input.entity_type,
+      tax_form: input.tax_form,
+      accounting_method: input.accounting_method,
+    };
+    const current = this.business();
+    const business = current
+      ? await this.backend.update('businesses', current.id, businessPatch)
+      : (await this.backend.insert('businesses', [{ owner_id: user.id, ...businessPatch }]))[0];
+    this.business.set(business);
+  }
+
+  async completeSetup(): Promise<void> {
+    const b = this.requireBusiness();
+    this.business.set(
+      await this.backend.update('businesses', b.id, {
+        setup_completed_at: new Date().toISOString(),
+      }),
+    );
+  }
+
+  async addAccount(input: Partial<Account>): Promise<Account> {
+    const b = this.requireBusiness();
+    const [a] = await this.backend.insert('accounts', [{ ...input, business_id: b.id }]);
+    this.accounts.update((list) => [...list, a]);
+    return a;
+  }
+
+  async updateAccount(id: string, patch: Partial<Account>): Promise<Account> {
+    const a = await this.backend.update('accounts', id, patch);
+    this.accounts.update((list) => list.map((x) => (x.id === id ? a : x)));
+    return a;
+  }
+
+  /** Current balance: opening balance plus every transaction on the account. */
+  balance(accountId: string): number {
+    const a = this.accounts().find((x) => x.id === accountId);
+    return a ? a.opening_balance : 0;
+  }
+
+  requireBusiness(): Business {
+    const b = this.business();
+    if (!b) throw new Error('Finish setup first');
+    return b;
   }
 
   categoryName(id: string | null): string {

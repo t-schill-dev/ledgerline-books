@@ -1,0 +1,212 @@
+<main>
+  <div class="wrap" style="max-width: 720px">
+    <div class="panel grid" style="gap: 16px">
+      <div class="steps">
+        @for (s of steps; track s; let i = $index) {
+          <i [class.on]="i <= step()"></i>
+        }
+      </div>
+      <div>
+        <span class="sub">Step {{ step() + 1 }} of {{ steps.length }}</span>
+        <h1>{{ steps[step()] }}</h1>
+      </div>
+
+      @switch (step()) {
+        @case (0) {
+          <form class="grid" style="gap: 12px" (ngSubmit)="saveProfile()">
+            <div class="map-grid">
+              <div class="field">
+                <label for="bName">Business legal name</label>
+                <input
+                  id="bName"
+                  name="legal_name"
+                  required
+                  placeholder="TRTS LLC"
+                  [(ngModel)]="profile.legal_name"
+                />
+              </div>
+              <div class="field">
+                <label for="oName">Your name</label>
+                <input id="oName" name="full_name" [(ngModel)]="profile.full_name" />
+              </div>
+              <div class="field">
+                <label for="bEntity">Entity type</label>
+                <select
+                  id="bEntity"
+                  name="entity_type"
+                  [(ngModel)]="profile.entity_type"
+                  (ngModelChange)="entityChanged()"
+                >
+                  <option value="smllc">Single-member LLC</option>
+                  <option value="sole_prop">Sole proprietor</option>
+                  <option value="multi_llc">Multi-member LLC</option>
+                  <option value="s_corp">S corporation</option>
+                  <option value="c_corp">C corporation</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="bForm">Tax return</label>
+                <select id="bForm" name="tax_form" [(ngModel)]="profile.tax_form">
+                  <option value="schedule_c">Schedule C (Form 1040)</option>
+                  <option value="1065">Form 1065</option>
+                  <option value="1120s">Form 1120-S</option>
+                  <option value="1120">Form 1120</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="bMethod">Accounting method</label>
+                <select
+                  id="bMethod"
+                  name="accounting_method"
+                  [(ngModel)]="profile.accounting_method"
+                >
+                  <option value="cash">Cash (recommended)</option>
+                  <option value="accrual">Accrual</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pFiling">Your filing status</label>
+                <select id="pFiling" name="filing_status" [(ngModel)]="profile.filing_status">
+                  <option value="single">Single</option>
+                  <option value="mfj">Married filing jointly</option>
+                  <option value="mfs">Married filing separately</option>
+                  <option value="hoh">Head of household</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pState">State</label>
+                <input
+                  id="pState"
+                  name="state"
+                  maxlength="2"
+                  placeholder="FL"
+                  [(ngModel)]="profile.state"
+                />
+              </div>
+            </div>
+            <p class="sub" style="font-size: 12px">
+              Filing status and state are used only for the tax estimate on the dashboard.
+            </p>
+            @if (error()) {
+              <div class="err">{{ error() }}</div>
+            }
+            <div class="row" style="justify-content: flex-end">
+              <button class="btn primary" type="submit" [disabled]="busy()">Continue</button>
+            </div>
+          </form>
+        }
+        @case (1) {
+          <p class="sub">
+            Add each bank account, credit card and payment processor the business uses. You can
+            import transactions from a CSV download after setup, and connect a bank feed later in
+            Settings.
+          </p>
+          @if (store.accounts().length) {
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th>Type</th>
+                    <th class="amt">Opening balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (a of store.accounts(); track a.id) {
+                    <tr>
+                      <td class="desc">
+                        {{ a.name
+                        }}<small
+                          >{{ a.institution_name }}
+                          {{ a.mask_last4 ? '••' + a.mask_last4 : '' }}</small
+                        >
+                      </td>
+                      <td>{{ typeLabel(a.type) }}</td>
+                      <td class="amt num">{{ money(a.opening_balance) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @if (addingAccount() || !store.accounts().length) {
+            <app-account-form
+              submitLabel="Add account"
+              (saved)="addAccount($event)"
+              (cancelled)="addingAccount.set(false)"
+            />
+          } @else {
+            <div>
+              <button class="btn" type="button" (click)="addingAccount.set(true)">
+                Add another account
+              </button>
+            </div>
+          }
+          @if (error()) {
+            <div class="err">{{ error() }}</div>
+          }
+          <div class="row" style="justify-content: space-between">
+            <button class="btn" type="button" (click)="step.set(0)">Back</button>
+            <button
+              class="btn primary"
+              type="button"
+              [disabled]="!store.accounts().length"
+              (click)="step.set(2)"
+            >
+              Continue
+            </button>
+          </div>
+        }
+        @case (2) {
+          <p class="sub">
+            These recommended categories follow the lines of Schedule C, so your reports line up
+            with the tax return. You can add your own subcategories later in Settings; each one
+            keeps its parent's tax line.
+          </p>
+          @for (g of categoryGroups(); track g.label) {
+            <div>
+              <h2 style="margin-bottom: 6px">{{ g.label }}</h2>
+              <div class="cat-list">
+                @for (c of g.items; track c.id) {
+                  <span
+                    >{{ c.name }}
+                    @if (c.schedule_c_line && c.kind !== 'non_pl') {
+                      <span class="num" style="color: var(--faint)">
+                        · {{ c.schedule_c_line }}</span
+                      >
+                    }
+                    @if (c.deductible_pct < 100 && c.kind === 'expense') {
+                      <span class="pill info">{{ c.deductible_pct }}%</span>
+                    }
+                  </span>
+                }
+              </div>
+            </div>
+          }
+          <div class="row" style="justify-content: space-between">
+            <button class="btn" type="button" (click)="step.set(1)">Back</button>
+            <button class="btn primary" type="button" (click)="step.set(3)">
+              Use these categories
+            </button>
+          </div>
+        }
+        @case (3) {
+          <div class="callout">
+            Your books for <b>{{ store.business()?.legal_name }}</b> are set up with
+            {{ store.accounts().length }} account{{ store.accounts().length === 1 ? '' : 's' }}.
+            Next, import a CSV from your bank or add transactions by hand.
+          </div>
+          @if (error()) {
+            <div class="err">{{ error() }}</div>
+          }
+          <div class="row" style="justify-content: space-between">
+            <button class="btn" type="button" (click)="step.set(2)">Back</button>
+            <button class="btn primary" type="button" [disabled]="busy()" (click)="finish()">
+              Go to dashboard
+            </button>
+          </div>
+        }
+      }
+    </div>
+  </div>
+</main>

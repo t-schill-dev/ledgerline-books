@@ -52,3 +52,6 @@
     <app-icon name="more" />More
   </a>
 </nav>
+@if (toast.message()) {
+  <div class="toast" role="status">{{ toast.message() }}</div>
+}
