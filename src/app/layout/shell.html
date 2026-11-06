@@ -13,6 +13,9 @@
           [attr.aria-current]="rla.isActive ? 'page' : null"
         >
           <app-icon [name]="item.icon" />{{ item.label }}
+          @if (item.path === 'review' && store.reviewQueue().length) {
+            <span class="badge">{{ store.reviewQueue().length }}</span>
+          }
         </a>
       }
     </nav>
@@ -52,3 +55,6 @@
     <app-icon name="more" />More
   </a>
 </nav>
+@if (toast.message()) {
+  <div class="toast" role="status">{{ toast.message() }}</div>
+}

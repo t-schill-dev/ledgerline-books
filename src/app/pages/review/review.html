@@ -1,0 +1,76 @@
+<app-page-head
+  title="Review queue"
+  sub="New transactions with a suggested category from your rules and past transactions. Accept, change, or turn one into a rule."
+>
+  @if (count()) {
+    <button class="btn primary" type="button" (click)="acceptAll()">
+      Accept all with a category
+    </button>
+  }
+</app-page-head>
+<div class="panel">
+  @for (t of items(); track t.id) {
+    <div class="review-item">
+      <div style="min-width: 0; display: grid; gap: 6px">
+        <div class="row" style="justify-content: space-between">
+          <button
+            class="desc"
+            type="button"
+            style="all: unset; cursor: pointer; font-weight: 500"
+            (click)="open.set(t.id)"
+          >
+            {{ t.payee_name || t.description_raw }}
+            <small
+              class="num"
+              style="display: block; color: var(--faint); font-weight: 400; font-size: 12px"
+              >{{ t.description_raw }} · {{ shortDate(t.txn_date) }} ·
+              {{ store.accountLabel(t.account_id) }}</small
+            >
+          </button>
+          <span
+            class="num"
+            [class.pos]="t.amount > 0"
+            [class.neg]="t.amount < 0"
+            style="font-size: 16px"
+            >{{ money(t.amount, true) }}</span
+          >
+        </div>
+        <div class="ai-line">
+          <span class="ai-dot">{{
+            t.suggestion_source === 'rule' ? 'R' : t.suggestion_source === 'past_match' ? 'P' : '?'
+          }}</span>
+          <span>
+            <b>{{ pick(t) ? store.categoryName(pick(t)) : 'Needs a category' }}</b> ·
+            {{ sourceLabel(t) }}
+            @if (t.rule_id && !picks()[t.id]) {
+              <span class="pill info">Rule</span>
+            }
+            @if (t.ai_reason && !picks()[t.id]) {
+              <br />{{ t.ai_reason }}
+            }
+          </span>
+        </div>
+      </div>
+      <div class="review-actions">
+        <app-category-select
+          [label]="'Category for ' + (t.payee_name || t.description_raw)"
+          [preferKind]="t.amount > 0 ? 'income' : 'expense'"
+          [value]="pick(t)"
+          (valueChange)="setPick(t, $event)"
+        />
+        <button class="btn primary sm" type="button" (click)="accept(t)">Accept</button>
+        <button class="btn sm" type="button" (click)="ruleFor.set(t)">Make rule</button>
+      </div>
+    </div>
+  } @empty {
+    <div class="empty">
+      All caught up. New transactions appear here after a CSV import or bank sync.
+    </div>
+  }
+</div>
+@if (ruleFor(); as t) {
+  <app-rule-dialog [txn]="t" [startCategory]="pick(t)" (closed)="ruleFor.set(null)" />
+}
+@if (open(); as id) {
+  <app-txn-drawer [txnId]="id" (closed)="open.set(null)" />
+}

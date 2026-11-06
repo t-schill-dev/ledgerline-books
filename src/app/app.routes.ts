@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { signedIn } from './core/guards';
+import { setupDone, signedIn } from './core/guards';
 import { Shell } from './layout/shell';
 
 const placeholder = (path: string, title: string) => ({
@@ -11,19 +11,47 @@ const placeholder = (path: string, title: string) => ({
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login) },
   {
+    path: 'setup',
+    canActivate: [signedIn],
+    loadComponent: () => import('./pages/setup/setup').then((m) => m.Setup),
+  },
+  {
     path: '',
     component: Shell,
-    canActivate: [signedIn],
+    canActivate: [signedIn, setupDone],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       placeholder('dashboard', 'Dashboard'),
-      placeholder('review', 'Review queue'),
-      placeholder('income', 'Income'),
-      placeholder('expenses', 'Expenses'),
-      placeholder('accounts', 'Accounts'),
+      {
+        path: 'review',
+        loadComponent: () => import('./pages/review/review').then((m) => m.Review),
+      },
+      {
+        path: 'income',
+        data: { kind: 'income' },
+        loadComponent: () =>
+          import('./pages/transactions/transactions').then((m) => m.Transactions),
+      },
+      {
+        path: 'expenses',
+        data: { kind: 'expense' },
+        loadComponent: () =>
+          import('./pages/transactions/transactions').then((m) => m.Transactions),
+      },
+      {
+        path: 'accounts',
+        loadComponent: () => import('./pages/accounts/accounts').then((m) => m.Accounts),
+      },
+      {
+        path: 'accounts/:id',
+        loadComponent: () => import('./pages/accounts/account-detail').then((m) => m.AccountDetail),
+      },
       placeholder('files', 'Files'),
       placeholder('reports', 'Reports'),
-      placeholder('settings', 'Settings'),
+      {
+        path: 'settings',
+        loadComponent: () => import('./pages/settings/settings').then((m) => m.Settings),
+      },
       { path: 'more', loadComponent: () => import('./pages/more').then((m) => m.More) },
     ],
   },

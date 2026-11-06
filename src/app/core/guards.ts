@@ -11,3 +11,11 @@ export const signedIn: CanActivateFn = async () => {
   await store.init();
   return store.user() ? true : router.parseUrl('/login');
 };
+
+/** The app pages need a finished setup; until then the wizard opens. */
+export const setupDone: CanActivateFn = async () => {
+  const store = inject(BooksStore);
+  const router = inject(Router);
+  await store.init();
+  return store.setupDone() ? true : router.parseUrl('/setup');
+};
