@@ -1,6 +1,6 @@
 // Cloudflare Workers static-assets deploy for the built Angular app.
 // Production deploys run `npx wrangler deploy`; other branches (uat, feature/*)
-// run `npx wrangler versions upload` and get their own preview URL.
+// run `npx wrangler preview`, which needs the `previews` block, and get their own URL.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ledgerline-books",
@@ -10,5 +10,7 @@
     // Unknown paths serve index.html so Angular routes like /expenses load directly.
     "not_found_handling": "single-page-application"
   },
-  "preview_urls": true
+  "preview_urls": true,
+  // Settings for branch previews; everything else is inherited from above.
+  "previews": {}
 }

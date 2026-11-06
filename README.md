@@ -44,7 +44,7 @@ The app is served as static assets from a Cloudflare Worker (`wrangler.jsonc`). 
 
 - Build command: `npm run build`
 - Deploy command: `npx wrangler deploy`
-- Non-production branch deploy command: `npx wrangler versions upload`
+- Non-production branch deploy command: `npx wrangler preview` (the default)
 - Builds for non-production branches: on (gives `uat` its own preview URL)
 - Variables: `SUPABASE_URL` and `SUPABASE_ANON_KEY` (leave them out to run in demo mode). Node 24 comes from `.node-version`.
 
