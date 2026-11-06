@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { BooksStore } from '../core/books.store';
 import { Toast } from '../shared/toast.service';
 import { Icon } from './icon';
@@ -31,6 +31,12 @@ const TABS = ['dashboard', 'review', 'expenses', 'accounts', 'reports'];
 export class Shell {
   protected readonly store = inject(BooksStore);
   protected readonly toast = inject(Toast);
+  private readonly router = inject(Router);
+
+  protected async signOut(): Promise<void> {
+    await this.store.signOut();
+    await this.router.navigateByUrl('/login');
+  }
   protected readonly nav = NAV;
   protected readonly tabs = NAV.filter((n) => TABS.includes(n.path));
   protected readonly businessLine = computed(() => {

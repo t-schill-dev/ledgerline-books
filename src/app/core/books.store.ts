@@ -19,6 +19,7 @@ import {
   TransactionFile,
 } from './models';
 import { categoryForFolder, folderForCategory, retainUntil, sha256 } from './filing';
+import { clearActive, isIdle, markActive, readLastActive } from './activity';
 import { effectiveCategories, isRequiredCategory, sortCategories } from './categories';
 
 /**
@@ -54,6 +55,8 @@ export class BooksStore {
   readonly taxParameters = signal<TaxParameter[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
+  /** Set when the session was ended for inactivity, so Login can say why. */
+  readonly signedOutIdle = signal(false);
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
   /** Transactions that are not deleted, newest first. */
   readonly ledger = computed(() =>
@@ -93,9 +96,17 @@ export class BooksStore {
 
   private async load(): Promise<void> {
     try {
-      const user = await this.backend.currentUser();
+      let user = await this.backend.currentUser();
+      // Back after the idle limit, for example with the browser closed: sign in again.
+      if (user && !this.isDemo && isIdle(readLastActive())) {
+        await this.backend.signOut();
+        clearActive();
+        this.signedOutIdle.set(true);
+        user = null;
+      }
       this.user.set(user);
       if (!user) return;
+      if (!this.isDemo) markActive();
       const [profiles, businesses, categories, taxParameters] = await Promise.all([
         this.backend.select('profiles', { id: user.id }),
         this.backend.select('businesses', { owner_id: user.id }),
@@ -142,11 +153,14 @@ export class BooksStore {
 
   async signIn(email: string, password: string): Promise<void> {
     await this.backend.signIn(email, password);
+    markActive();
+    this.signedOutIdle.set(false);
     await this.reload();
   }
 
   async signOut(): Promise<void> {
     await this.backend.signOut();
+    clearActive();
     this.user.set(null);
     this.profile.set(null);
     this.business.set(null);

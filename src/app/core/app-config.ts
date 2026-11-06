@@ -25,6 +25,8 @@ export const APP_CONFIG = {
     'owner_draw',
     'estimated_tax',
   ],
+  /** Signed-in sessions end after this many minutes without activity. */
+  idleSignOutMinutes: 30,
   /** Longest category name accepted. */
   maxCategoryNameLength: 80,
 } as const;
