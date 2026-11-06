@@ -55,3 +55,17 @@ do $$ begin
   assert (select count(*) from public.audit_log where table_name = 'transactions') = 2, 'audit rows written';
 end $$;
 select 'RLS tests passed' as result;
+
+-- backup history: readable when signed in, never writable from the app
+insert into public.backups (kind, status, file_name) values ('weekly', 'success', 'db-2026-11-01.dump');
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  assert (select count(*) from public.backups) = 1, 'backup history visible';
+  begin
+    insert into public.backups (kind, status) values ('manual', 'success');
+    raise exception 'app could write a backup row';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;

@@ -1,4 +1,4 @@
-import { cents, money, money0, shortDate } from './format';
+import { cents, dateTime, money, money0, shortDate } from './format';
 
 describe('format', () => {
   it('formats money with signs', () => {
@@ -14,5 +14,12 @@ describe('format', () => {
 
   it('rounds to cents', () => {
     expect(cents(0.1 + 0.2)).toBe(0.3);
+  });
+
+  it('labels timestamps relative to today', () => {
+    const now = new Date(2026, 10, 6, 18, 0);
+    expect(dateTime(new Date(2026, 10, 6, 15, 14).toISOString(), now)).toBe('Today, 3:14 PM');
+    expect(dateTime(new Date(2026, 10, 4, 9, 5).toISOString(), now)).toBe('Nov 4, 9:05 AM');
+    expect(dateTime(new Date(2025, 11, 30, 9, 5).toISOString(), now)).toBe('Dec 30, 2025, 9:05 AM');
   });
 });

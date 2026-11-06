@@ -43,3 +43,18 @@ export function today(): string {
 export function cents(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+/** "Today, 3:14 PM" or "Nov 4, 3:14 PM" from a timestamp, in local time. */
+export function dateTime(ts: string, now = new Date()): string {
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const sameDay = d.toDateString() === now.toDateString();
+  const day = sameDay
+    ? 'Today'
+    : d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+      });
+  return `${day}, ${time}`;
+}
