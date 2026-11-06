@@ -148,7 +148,10 @@ export class BooksStore {
   async signOut(): Promise<void> {
     await this.backend.signOut();
     this.user.set(null);
+    this.profile.set(null);
     this.business.set(null);
+    this.categoryRows.set([]);
+    this.categoryPrefs.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
     this.rules.set([]);
