@@ -7,7 +7,7 @@ Bookkeeping for a single-owner service business: income and expense tracking wit
 | Layer | Tool |
 |---|---|
 | Front end | Angular 22 (standalone components, signals) |
-| Hosting | Cloudflare Pages (static build, `public/_redirects` for routing) |
+| Hosting | Cloudflare Workers static assets (`wrangler.jsonc`, single-page-app routing) |
 | Database, login, files | Supabase: Postgres with row-level security, Auth, Storage |
 | Backups | GitHub Actions weekly `pg_dump` |
 | AI categorization | Pending. Rules and past matches only for now; no Claude API key needed |
@@ -38,15 +38,17 @@ SUPABASE_URL=https://xxxx.supabase.co SUPABASE_ANON_KEY=eyJ... npm start
 
 The anon key is safe in the browser because every table is protected by row-level security. Never put the **service role** key in the app.
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare
 
-Create a Pages project from this repository with:
+The app is served as static assets from a Cloudflare Worker (`wrangler.jsonc`). Connect the repository under **Workers & Pages → Create → Import a repository** with:
 
 - Build command: `npm run build`
-- Build output directory: `dist/ledgerline-books/browser`
-- Environment variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `NODE_VERSION=24`
+- Deploy command: `npx wrangler deploy`
+- Non-production branch deploy command: `npx wrangler preview` (the default)
+- Builds for non-production branches: on (gives `uat` its own preview URL)
+- Variables: `SUPABASE_URL` and `SUPABASE_ANON_KEY` (leave them out to run in demo mode). Node 24 comes from `.node-version`.
 
-Set the production branch to `main` and enable preview deployments for `uat`.
+Set the production branch to `main`. To keep previews private, turn on Cloudflare Access for the Worker's preview URLs.
 
 ## Branches
 
