@@ -30,7 +30,11 @@ export class Reports {
   });
   protected readonly year = signal(this.thisYear);
   protected readonly params = computed(() =>
-    taxParams(this.year(), this.store.profile()?.filing_status ?? 'single'),
+    taxParams(
+      this.store.taxParameters(),
+      this.year(),
+      this.store.profile()?.filing_status ?? 'single',
+    ),
   );
   protected readonly method = computed(() =>
     this.store.business()?.accounting_method === 'accrual' ? 'Accrual basis' : 'Cash basis',
@@ -64,7 +68,7 @@ export class Reports {
       this.params().nec1099Threshold,
     ),
   );
-  protected readonly necDue = computed(() => necDueDate(this.year()));
+  protected readonly necDue = computed(() => necDueDate(this.store.taxParameters(), this.year()));
 
   // ------------------------------------------------------------ mileage
   protected readonly trips = computed(() =>
@@ -94,7 +98,11 @@ export class Reports {
       this.toast.show('Add the business purpose and the miles driven');
       return;
     }
-    const rate = taxParams(Number(t.date.slice(0, 4)), 'single').mileageRate;
+    const rate = taxParams(
+      this.store.taxParameters(),
+      Number(t.date.slice(0, 4)),
+      'single',
+    ).mileageRate;
     await this.store.addTrip({
       trip_date: t.date,
       purpose: t.purpose.trim(),

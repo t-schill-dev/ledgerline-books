@@ -1,7 +1,7 @@
 /**
  * Business rules the app applies that are not tax figures. Tax figures (rates,
- * thresholds, brackets, due dates) live per year in data/taxParameters.json and the
- * tax_parameters table; connection settings come from the build environment.
+ * thresholds, brackets, due dates) live per year in the tax_parameters table
+ * (supabase/migrations); connection settings come from the build environment.
  */
 export const APP_CONFIG = {
   /** Receipts and statements are kept this many years from the document date. */

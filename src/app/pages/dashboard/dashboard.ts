@@ -45,7 +45,9 @@ export class Dashboard {
   protected readonly totals = computed(() =>
     yearTotals(this.store.ledger(), this.store.categories(), this.year, this.asOf),
   );
-  protected readonly params = computed(() => taxParams(this.year, this.filing()));
+  protected readonly params = computed(() =>
+    taxParams(this.store.taxParameters(), this.year, this.filing()),
+  );
   protected readonly tax = computed(() => {
     const p = this.store.profile();
     return estimateTax(this.totals(), {
@@ -79,7 +81,7 @@ export class Dashboard {
       this.params().nec1099Threshold,
     ).filter((v) => v.needsForm),
   );
-  protected readonly necDue = necDueDate(this.year);
+  protected readonly necDue = necDueDate(this.store.taxParameters(), this.year);
   protected readonly empty = computed(() => !this.store.ledger().length);
 
   protected setFiling(s: FilingStatus): void {

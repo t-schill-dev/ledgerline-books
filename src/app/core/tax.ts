@@ -1,7 +1,6 @@
-import taxParameters from '../data/taxParameters.json';
 import { APP_CONFIG } from './app-config';
 import { normalize } from './categorize';
-import { Category, FileRecord, FilingStatus, Transaction } from './models';
+import { Category, FileRecord, FilingStatus, TaxParameter, Transaction } from './models';
 
 /**
  * Year-to-date totals, Schedule C lines and a federal tax estimate for a
@@ -9,8 +8,21 @@ import { Category, FileRecord, FilingStatus, Transaction } from './models';
  * the dashboard and reports say so and point the owner to their CPA.
  */
 
-type ParamTable = Record<string, Record<string, Record<string, number | string>>>;
-const TABLE = taxParameters as unknown as ParamTable;
+/** year -> code -> filing status -> value */
+type ParamTable = Map<number, Map<string, Map<string, number | string>>>;
+
+/** Indexes tax_parameters rows (the database is the source of truth). */
+function index(rows: readonly TaxParameter[]): ParamTable {
+  const table: ParamTable = new Map();
+  for (const r of rows) {
+    const year = table.get(r.tax_year) ?? new Map();
+    const code = year.get(r.code) ?? new Map();
+    code.set(r.filing_status, r.value ?? r.value_text ?? '');
+    year.set(r.code, code);
+    table.set(r.tax_year, year);
+  }
+  return table;
+}
 
 export interface TaxParams {
   year: number;
@@ -30,19 +42,25 @@ export interface TaxParams {
 }
 
 /** Parameters for a tax year, falling back to the latest year on file. */
-export function taxParams(year: number, status: FilingStatus): TaxParams {
-  const years = Object.keys(TABLE).map(Number).sort();
+export function taxParams(
+  rows: readonly TaxParameter[],
+  year: number,
+  status: FilingStatus,
+): TaxParams {
+  const table = index(rows);
+  const years = [...table.keys()].sort((a, b) => a - b);
+  if (!years.length) throw new Error('No tax figures loaded from the tax_parameters table');
   const y = years.includes(year) ? year : (years.filter((x) => x <= year).at(-1) ?? years[0]);
-  const t = TABLE[String(y)];
+  const t = table.get(y)!;
   // Married filing separately has no rows of its own; its brackets match single
   // except at the very top, which is close enough for an estimate.
   const fs = status === 'mfs' ? 'single' : status;
   const v = (code: string): number => {
-    const row = t[code] ?? {};
-    return Number(row[fs] ?? row['all'] ?? row['single'] ?? 0);
+    const row = t.get(code);
+    return Number(row?.get(fs) ?? row?.get('all') ?? row?.get('single') ?? 0);
   };
   // BRACKET_22_TOP is the top of the 22% bracket; the rate comes from the code.
-  const brackets = Object.keys(t)
+  const brackets = [...t.keys()]
     .map((code) => code.match(/^BRACKET_(\d+)_TOP$/))
     .filter((m): m is RegExpMatchArray => !!m)
     .map((m) => [v(m[0]), Number(m[1]) / 100] as [number, number])
@@ -60,7 +78,7 @@ export function taxParams(year: number, status: FilingStatus): TaxParams {
     nec1099Threshold: v('FORM_1099_NEC_THRESHOLD'),
     seMinEarnings: v('SE_MIN_EARNINGS'),
     brackets: [...brackets, [Infinity, v('BRACKET_TOP_RATE')]],
-    dueDates: [1, 2, 3, 4].map((q) => String(t[`EST_TAX_DUE_Q${q}`]?.['all'] ?? '')),
+    dueDates: [1, 2, 3, 4].map((q) => String(t.get(`EST_TAX_DUE_Q${q}`)?.get('all') ?? '')),
   };
 }
 
@@ -346,8 +364,12 @@ export function vendors1099(
  * 1099-NEC deadline. Uses FORM_1099_NEC_DUE from the tax parameters when the year is
  * on file; otherwise January 31, moved to the next weekday when it falls on a weekend.
  */
-export function necDueDate(taxYear: number): string {
-  const onFile = String(TABLE[String(taxYear)]?.['FORM_1099_NEC_DUE']?.['all'] ?? '');
+export function necDueDate(rows: readonly TaxParameter[], taxYear: number): string {
+  const onFile = String(
+    rows.find(
+      (r) => r.tax_year === taxYear && r.code === 'FORM_1099_NEC_DUE' && r.filing_status === 'all',
+    )?.value_text ?? '',
+  );
   if (onFile) return onFile;
   const d = new Date(Date.UTC(taxYear + 1, 0, 31));
   const dow = d.getUTCDay();

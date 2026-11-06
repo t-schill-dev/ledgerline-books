@@ -118,6 +118,8 @@ const NUMERIC = new Set([
   'other_income_estimate',
   'miles',
   'rate_per_mile',
+  'value',
+  'tax_year',
 ]);
 function numeric<T>(row: T): T {
   const r = row as Record<string, unknown>;

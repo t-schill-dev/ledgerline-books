@@ -1,4 +1,4 @@
--- Tax figures the app used to hardcode; kept in step with src/app/data/taxParameters.json.
+-- Tax figures the app used to hardcode. The tax_parameters table is the source of truth.
 insert into public.tax_parameters (tax_year, code, filing_status, value, value_text, source_url) values
   (2026, 'BRACKET_TOP_RATE', 'all', 0.37, null, 'https://www.irs.gov/filing/federal-income-tax-rates-and-brackets'),
   (2026, 'SE_MIN_EARNINGS', 'all', 400, null, 'https://www.irs.gov/businesses/small-businesses-self-employed/self-employment-tax-social-security-and-medicare-taxes'),

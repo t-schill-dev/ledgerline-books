@@ -202,6 +202,15 @@ export interface MileageLog {
   rate_per_mile: number;
 }
 
+/** One tax figure for a year (rates, thresholds, brackets, due dates). */
+export interface TaxParameter {
+  tax_year: number;
+  code: string;
+  filing_status: string;
+  value: number | null;
+  value_text: string | null;
+}
+
 /** Tables the app reads and writes through a backend. */
 export interface Tables {
   profiles: Profile;
@@ -217,5 +226,6 @@ export interface Tables {
   estimated_payments: EstimatedPayment;
   mileage_logs: MileageLog;
   backups: Backup;
+  tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;

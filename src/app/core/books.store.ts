@@ -10,6 +10,7 @@ import {
   Category,
   FileRecord,
   MileageLog,
+  TaxParameter,
   FilingStatus,
   ImportBatch,
   Profile,
@@ -40,6 +41,8 @@ export class BooksStore {
   readonly fileLinks = signal<TransactionFile[]>([]);
   readonly trips = signal<MileageLog[]>([]);
   readonly connections = signal<BankConnection[]>([]);
+  /** Tax figures from the tax_parameters table. */
+  readonly taxParameters = signal<TaxParameter[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
@@ -88,11 +91,14 @@ export class BooksStore {
       const user = await this.backend.currentUser();
       this.user.set(user);
       if (!user) return;
-      const [profiles, businesses, categories] = await Promise.all([
+      const [profiles, businesses, categories, taxParameters] = await Promise.all([
         this.backend.select('profiles', { id: user.id }),
         this.backend.select('businesses', { owner_id: user.id }),
         this.backend.select('categories'),
+        this.backend.select('tax_parameters'),
       ]);
+      if (!taxParameters.length) throw new Error('Tax figures are missing from the database');
+      this.taxParameters.set(taxParameters);
       this.profile.set(profiles[0] ?? null);
       const business = businesses[0] ?? null;
       this.business.set(business);
