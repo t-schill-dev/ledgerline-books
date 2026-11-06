@@ -5,6 +5,7 @@ import { downloadCsv } from '../../core/csv-export';
 import { money, today } from '../../core/format';
 import { PageHead } from '../../layout/page-head';
 import { AddTxnDialog } from '../../shared/add-txn-dialog';
+import { ImportDialog } from '../../shared/import-dialog';
 import { TxnDrawer } from '../../shared/txn-drawer';
 import { TxnTable } from '../../shared/txn-table';
 import { loadSampleData } from '../../data/sample-data';
@@ -13,7 +14,7 @@ import { Toast } from '../../shared/toast.service';
 /** Income or Expenses list (route data "kind"), with filters, export and the detail drawer. */
 @Component({
   selector: 'app-transactions',
-  imports: [FormsModule, PageHead, TxnTable, TxnDrawer, AddTxnDialog],
+  imports: [FormsModule, PageHead, TxnTable, TxnDrawer, AddTxnDialog, ImportDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './transactions.html',
 })
@@ -27,6 +28,7 @@ export class Transactions {
   protected readonly yearFilter = signal(String(new Date().getFullYear()));
   protected readonly open = signal<string | null>(null);
   protected readonly adding = signal(false);
+  protected readonly importing = signal(false);
 
   protected readonly title = computed(() => (this.kind() === 'income' ? 'Income' : 'Expenses'));
   protected readonly years = computed(() =>

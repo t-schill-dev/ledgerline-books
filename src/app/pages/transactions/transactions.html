@@ -2,6 +2,7 @@
   <button class="btn" type="button" (click)="export()" [disabled]="!rows().length">
     Export CSV
   </button>
+  <button class="btn" type="button" (click)="importing.set(true)">Import CSV</button>
   <button class="btn primary" type="button" (click)="adding.set(true)">
     Add {{ kind() === 'income' ? 'income' : 'expense' }}
   </button>
@@ -62,4 +63,7 @@
 }
 @if (adding()) {
   <app-add-txn-dialog [kind]="kind()" (closed)="adding.set(false)" />
+}
+@if (importing()) {
+  <app-import-dialog (closed)="importing.set(false)" />
 }

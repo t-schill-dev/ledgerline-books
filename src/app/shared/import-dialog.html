@@ -1,0 +1,253 @@
+<app-modal
+  title="Import transactions from CSV"
+  [sub]="'Step ' + step() + ' of 3'"
+  [wide]="true"
+  (closed)="closed.emit()"
+>
+  <div class="steps">
+    @for (s of [1, 2, 3]; track s) {
+      <i [class.on]="s <= step()"></i>
+    }
+  </div>
+
+  @switch (step()) {
+    @case (1) {
+      <div class="field">
+        <label for="impAcct">Account</label>
+        <select id="impAcct" [ngModel]="account()" (ngModelChange)="account.set($event)">
+          @for (a of store.accounts(); track a.id) {
+            <option [ngValue]="a.id">
+              {{ a.name }}{{ a.mask_last4 ? ' ••' + a.mask_last4 : '' }}
+            </option>
+          }
+        </select>
+      </div>
+      <div
+        class="drop"
+        [class.over]="dragging()"
+        (dragover)="$event.preventDefault(); dragging.set(true)"
+        (dragleave)="dragging.set(false)"
+        (drop)="onDrop($event)"
+      >
+        <b>Drop a CSV file here</b>
+        <span class="sub"
+          >Download it from your bank or card website, usually under Activity → Export or
+          Download.</span
+        >
+        <label class="btn primary"
+          >Choose file<input type="file" accept=".csv,text/csv" hidden (change)="onPick($event)"
+        /></label>
+        @if (store.isDemo) {
+          <button class="btn ghost sm" type="button" (click)="useSample()">
+            Use a sample bank file
+          </button>
+        }
+      </div>
+    }
+    @case (2) {
+      @if (map(); as m) {
+        <p class="sub">
+          <b>{{ fileName() }}</b> · {{ csv()!.rows.length }} rows.
+          {{
+            savedMap()
+              ? 'Using the columns from your last import into this account.'
+              : 'Check that the columns are matched correctly. They are remembered for this account.'
+          }}
+        </p>
+        <div class="map-grid">
+          <div class="field">
+            <label for="mDate">Date</label>
+            <select id="mDate" [ngModel]="m.date" (ngModelChange)="setMap({ date: +$event })">
+              @for (h of csv()!.header; track $index) {
+                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="mDesc">Description</label>
+            <select
+              id="mDesc"
+              [ngModel]="m.description"
+              (ngModelChange)="setMap({ description: +$event })"
+            >
+              @for (h of csv()!.header; track $index) {
+                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="mMode">Amounts are in</label>
+            <select
+              id="mMode"
+              [ngModel]="m.amount != null ? 'one' : 'two'"
+              (ngModelChange)="setAmountMode($event)"
+            >
+              <option value="one">One column (negative = money out)</option>
+              <option value="two">Two columns (debit and credit)</option>
+            </select>
+          </div>
+          @if (m.amount != null) {
+            <div class="field">
+              <label for="mAmt">Amount</label>
+              <select id="mAmt" [ngModel]="m.amount" (ngModelChange)="setMap({ amount: +$event })">
+                @for (h of csv()!.header; track $index) {
+                  <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+                }
+              </select>
+            </div>
+          } @else {
+            <div class="field">
+              <label for="mDebit">Money out (debit)</label>
+              <select id="mDebit" [ngModel]="m.debit" (ngModelChange)="setMap({ debit: +$event })">
+                @for (h of csv()!.header; track $index) {
+                  <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label for="mCredit">Money in (credit)</label>
+              <select
+                id="mCredit"
+                [ngModel]="m.credit"
+                (ngModelChange)="setMap({ credit: +$event })"
+              >
+                @for (h of csv()!.header; track $index) {
+                  <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+                }
+              </select>
+            </div>
+          }
+        </div>
+        <label class="row" style="font-size: 13px"
+          ><input
+            type="checkbox"
+            [ngModel]="m.flipSign"
+            (ngModelChange)="setMap({ flipSign: $event })"
+          />
+          Purchases show as positive numbers in this file (common for credit cards)</label
+        >
+        <div class="tbl-wrap">
+          <table class="imp-tbl">
+            <thead>
+              <tr>
+                @for (h of csv()!.header; track $index) {
+                  <th>{{ h }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of sampleRows(); track $index) {
+                <tr>
+                  @for (c of r; track $index) {
+                    <td>{{ c }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+    @case (3) {
+      <div class="row">
+        <span class="pill ok">{{ toImport().length }} to import</span>
+        @if (dupes()) {
+          <span class="pill neutral">{{ dupes() }} already in your books, skipped</span>
+        }
+        @if (bad().length) {
+          <span class="pill bad"
+            >{{ bad().length }} {{ bad().length === 1 ? 'row' : 'rows' }} couldn't be read</span
+          >
+        }
+        <span class="pill info">{{ matched() }} matched by rules or past transactions</span>
+      </div>
+      <div class="tbl-wrap" style="max-height: 46vh; overflow: auto">
+        <table class="imp-tbl">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Category</th>
+              <th class="amt">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of good(); track r.line) {
+              <tr [class.dup]="r.duplicate">
+                <td>
+                  <input
+                    type="checkbox"
+                    [checked]="r.include && !r.duplicate"
+                    [disabled]="r.duplicate"
+                    (change)="toggle(r.line, $any($event.target).checked)"
+                    [attr.aria-label]="'Include ' + r.description"
+                  />
+                </td>
+                <td class="num">{{ shortDate(r.date!) }}</td>
+                <td class="desc">
+                  {{ r.payee }}<small>{{ r.description }}</small>
+                  @if (r.duplicate) {
+                    <span class="src-tag">Already imported</span>
+                  }
+                </td>
+                <td>
+                  <app-category-select
+                    [label]="'Category for ' + r.payee"
+                    [preferKind]="r.amount! > 0 ? 'income' : 'expense'"
+                    [value]="r.categoryId"
+                    (valueChange)="setCategory(r.line, $event)"
+                  />
+                  <span class="src-tag">{{
+                    r.how === 'rule'
+                      ? 'From your rule'
+                      : r.how === 'past_match'
+                        ? 'From past transactions'
+                        : r.how === 'you'
+                          ? 'Set by you'
+                          : 'No match: goes to Review'
+                  }}</span>
+                </td>
+                <td class="amt num" [class.pos]="r.amount! > 0">{{ money(r.amount!, true) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (bad().length) {
+        <p class="sub" style="font-size: 12px">
+          Skipped:
+          @for (r of bad(); track r.line) {
+            line {{ r.line }} ({{ r.error }}){{ $last ? '' : ', ' }}
+          }
+        </p>
+      }
+      <p class="sub" style="font-size: 12px">
+        Rows with a category are filed right away. Rows without one wait in Review.
+      </p>
+    }
+  }
+
+  @if (error()) {
+    <div class="err">{{ error() }}</div>
+  }
+  <div class="row" style="justify-content: space-between">
+    <button class="btn" type="button" (click)="step() === 1 ? closed.emit() : step.set(step() - 1)">
+      {{ step() === 1 ? 'Cancel' : 'Back' }}
+    </button>
+    @if (step() === 2) {
+      <button class="btn primary" type="button" (click)="buildPreview()">Preview</button>
+    }
+    @if (step() === 3) {
+      <button
+        class="btn primary"
+        type="button"
+        [disabled]="busy() || !toImport().length"
+        (click)="commit()"
+      >
+        Import {{ toImport().length }}
+        {{ toImport().length === 1 ? 'transaction' : 'transactions' }}
+      </button>
+    }
+  </div>
+</app-modal>

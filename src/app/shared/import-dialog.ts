@@ -1,0 +1,249 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { BooksStore } from '../core/books.store';
+import { suggest } from '../core/categorize';
+import {
+  ColumnMap,
+  guessColumns,
+  ImportRow,
+  ParsedCsv,
+  parseCsv,
+  readRows,
+  SAMPLE_CSV,
+} from '../core/csv-import';
+import { payeeFromDescription } from '../core/categorize';
+import { money, shortDate } from '../core/format';
+import { CategorySelect } from './category-select';
+import { Modal } from './modal';
+import { Toast } from './toast.service';
+
+interface PreviewRow extends ImportRow {
+  payee: string;
+  categoryId: string | null;
+  how: 'rule' | 'past_match' | 'you' | null;
+  include: boolean;
+  duplicate: boolean;
+}
+
+/**
+ * Three-step CSV import: choose account and file, match columns, confirm.
+ * Rows with a category are filed as reviewed; rows without one go to Review.
+ */
+@Component({
+  selector: 'app-import-dialog',
+  imports: [FormsModule, Modal, CategorySelect],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './import-dialog.html',
+})
+export class ImportDialog implements OnInit {
+  readonly accountId = input<string | null>(null);
+  readonly closed = output<void>();
+  protected readonly store = inject(BooksStore);
+  private readonly toast = inject(Toast);
+  protected readonly money = money;
+  protected readonly shortDate = shortDate;
+
+  protected readonly step = signal(1);
+  protected readonly account = signal<string | null>(null);
+  protected readonly fileName = signal('');
+  protected readonly csv = signal<ParsedCsv | null>(null);
+  protected readonly map = signal<ColumnMap | null>(null);
+  protected readonly preview = signal<PreviewRow[]>([]);
+  protected readonly error = signal('');
+  protected readonly busy = signal(false);
+  protected readonly dragging = signal(false);
+  protected readonly savedMap = signal(false);
+
+  protected readonly sampleRows = computed(() => this.csv()?.rows.slice(0, 3) ?? []);
+  protected readonly good = computed(() => this.preview().filter((r) => !r.error));
+  protected readonly bad = computed(() => this.preview().filter((r) => r.error));
+  protected readonly dupes = computed(() => this.good().filter((r) => r.duplicate).length);
+  protected readonly toImport = computed(() =>
+    this.good().filter((r) => r.include && !r.duplicate),
+  );
+  protected readonly matched = computed(
+    () =>
+      this.good().filter((r) => !r.duplicate && (r.how === 'rule' || r.how === 'past_match'))
+        .length,
+  );
+
+  ngOnInit(): void {
+    this.account.set(
+      this.accountId() ?? this.store.accounts().find((a) => a.is_active)?.id ?? null,
+    );
+  }
+
+  protected onDrop(e: DragEvent): void {
+    e.preventDefault();
+    this.dragging.set(false);
+    const f = e.dataTransfer?.files[0];
+    if (f) void this.readFile(f);
+  }
+
+  protected onPick(e: Event): void {
+    const el = e.target as HTMLInputElement;
+    const f = el.files?.[0];
+    if (f) void this.readFile(f);
+    el.value = '';
+  }
+
+  protected useSample(): void {
+    void this.load('sample-bank-export.csv', SAMPLE_CSV);
+  }
+
+  private async readFile(f: File): Promise<void> {
+    if (!/\.csv$/i.test(f.name) && f.type !== 'text/csv') {
+      this.error.set(
+        `${f.name} isn't a CSV file. Download your transactions as CSV from your bank's website.`,
+      );
+      return;
+    }
+    await this.load(f.name, await f.text());
+  }
+
+  private async load(name: string, text: string): Promise<void> {
+    this.error.set('');
+    const csv = parseCsv(text);
+    if (!csv.header.length || !csv.rows.length)
+      return this.error.set('That file has no rows to import.');
+    this.fileName.set(name);
+    this.csv.set(csv);
+    const acct = this.account();
+    const saved = acct ? ((await this.store.lastColumnMap(acct)) as ColumnMap | null) : null;
+    const usable =
+      saved &&
+      Math.max(
+        saved.date,
+        saved.description,
+        saved.amount ?? 0,
+        saved.debit ?? 0,
+        saved.credit ?? 0,
+      ) < csv.header.length;
+    this.savedMap.set(!!usable);
+    this.map.set(usable ? saved : guessColumns(csv.header));
+    this.step.set(2);
+  }
+
+  protected setMap(patch: Partial<ColumnMap>): void {
+    this.map.update((m) => (m ? { ...m, ...patch } : m));
+  }
+
+  protected setAmountMode(mode: 'one' | 'two'): void {
+    const h = this.csv()!.header.length;
+    this.setMap(
+      mode === 'one'
+        ? { amount: this.map()?.debit ?? Math.min(2, h - 1), debit: null, credit: null }
+        : {
+            amount: null,
+            debit: this.map()?.amount ?? Math.min(2, h - 1),
+            credit: Math.min(3, h - 1),
+          },
+    );
+  }
+
+  protected buildPreview(): void {
+    const acct = this.account();
+    if (!acct) return this.error.set('Choose the account these transactions belong to.');
+    const rows = readRows(this.csv()!, this.map()!);
+    const existing = new Set(
+      this.store
+        .transactions()
+        .filter((t) => t.account_id === acct)
+        .map((t) => t.external_id),
+    );
+    const history = this.store.ledger();
+    this.preview.set(
+      rows.map((r) => {
+        const payee = r.description ? payeeFromDescription(r.description) : '';
+        const s = r.error
+          ? null
+          : suggest(
+              {
+                account_id: acct,
+                amount: r.amount!,
+                description_raw: r.description,
+                payee_name: payee,
+              },
+              this.store.rules(),
+              history,
+            );
+        const duplicate = existing.has(r.externalId);
+        return {
+          ...r,
+          payee,
+          categoryId: s?.category_id ?? null,
+          how: s?.source ?? null,
+          include: !duplicate,
+          duplicate,
+        };
+      }),
+    );
+    this.error.set('');
+    this.step.set(3);
+  }
+
+  protected setCategory(line: number, id: string | null): void {
+    this.preview.update((rows) =>
+      rows.map((r) => (r.line === line ? { ...r, categoryId: id, how: 'you' } : r)),
+    );
+  }
+
+  protected toggle(line: number, include: boolean): void {
+    this.preview.update((rows) => rows.map((r) => (r.line === line ? { ...r, include } : r)));
+  }
+
+  protected async commit(): Promise<void> {
+    const rows = this.toImport();
+    const acct = this.account()!;
+    if (!rows.length)
+      return this.error.set('Nothing to import. Every row is a duplicate or unchecked.');
+    this.busy.set(true);
+    try {
+      const batch = await this.store.recordImport({
+        account_id: acct,
+        format: 'csv',
+        column_map: this.map() as unknown as Record<string, unknown>,
+        rows_total: this.preview().length,
+        status: 'processing',
+      });
+      const created = await this.store.addTransactions(
+        rows.map((r) => ({
+          account_id: acct,
+          txn_date: r.date!,
+          amount: r.amount!,
+          description_raw: r.description,
+          payee_name: r.payee,
+          external_id: r.externalId,
+          source: 'upload' as const,
+          import_batch_id: batch.id,
+          ...(r.categoryId
+            ? { category_id: r.categoryId, review_status: 'reviewed' as const }
+            : {}),
+        })),
+      );
+      const waiting = created.filter((t) => t.review_status === 'needs_review').length;
+      await this.store.updateImport(batch.id, {
+        rows_imported: created.length,
+        rows_duplicate: this.dupes(),
+        status: waiting ? 'needs_review' : 'complete',
+      });
+      this.toast.show(
+        `Imported ${created.length} transactions${waiting ? ` · ${waiting} waiting in Review` : ''}`,
+      );
+      this.closed.emit();
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
