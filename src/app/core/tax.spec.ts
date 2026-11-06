@@ -1,4 +1,4 @@
-import systemCategories from '../data/systemCategories.json';
+import systemCategories from '../data/categories.generated.json';
 import taxRows from '../data/tax-parameters.generated.json';
 import { Category, TaxParameter, Transaction } from './models';
 import {

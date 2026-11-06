@@ -66,8 +66,22 @@ export interface Category {
   default_business_use_pct: number;
   is_system: boolean;
   is_active: boolean;
+  /** System categories only: part of the recommended set that starts turned on. */
+  is_default: boolean;
   sort_order: number | null;
   notes: string | null;
+}
+
+/** A business's own settings for a shared system category. */
+export interface CategoryPreference {
+  id: Id;
+  business_id: Id;
+  category_id: Id;
+  enabled: boolean;
+  /** Display name instead of the standard one; null keeps the standard name. */
+  name: string | null;
+  default_business_use_pct: number | null;
+  created_at: string;
 }
 
 export type ReviewStatus = 'needs_review' | 'reviewed';
@@ -217,6 +231,7 @@ export interface Tables {
   businesses: Business;
   accounts: Account;
   categories: Category;
+  category_preferences: CategoryPreference;
   transactions: Transaction;
   categorization_rules: CategorizationRule;
   files: FileRecord;

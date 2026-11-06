@@ -28,7 +28,8 @@ describe('LocalBackend', () => {
 
   it('includes the recommended categories', async () => {
     const cats = await db.select('categories');
-    expect(cats.length).toBe(41);
+    expect(cats.filter((c) => c.is_default).length).toBe(41);
+    expect(cats.filter((c) => !c.is_default).length).toBe(30);
     expect(cats.find((c) => c.code === 'meals')?.deductible_pct).toBe(50);
   });
 

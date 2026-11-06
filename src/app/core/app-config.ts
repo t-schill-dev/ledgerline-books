@@ -16,4 +16,15 @@ export const APP_CONFIG = {
   maxStateTaxRatePct: 15,
   /** How long a download link to a stored file stays valid, in seconds. */
   signedUrlSeconds: 300,
+  /** Categories the app files into itself, so they can't be turned off. */
+  requiredCategoryCodes: [
+    'revenue',
+    'uncategorized',
+    'transfer',
+    'owner_contribution',
+    'owner_draw',
+    'estimated_tax',
+  ],
+  /** Longest category name accepted. */
+  maxCategoryNameLength: 80,
 } as const;
