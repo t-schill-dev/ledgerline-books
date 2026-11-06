@@ -115,6 +115,7 @@ export class LocalBackend implements Backend {
       ...(r as Row),
     }));
     if (table === 'transactions') this.checkUnique(table, created, ['account_id', 'external_id']);
+    if (table === 'files') this.checkUnique(table, created, ['business_id', 'sha256']);
     this.write(table, [...this.read(table), ...created]);
     return structuredClone(created) as unknown as Tables[T][];
   }

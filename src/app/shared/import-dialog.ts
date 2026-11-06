@@ -21,7 +21,8 @@ import {
   SAMPLE_CSV,
 } from '../core/csv-import';
 import { payeeFromDescription } from '../core/categorize';
-import { money, shortDate } from '../core/format';
+import { money, shortDate, today } from '../core/format';
+import { slug } from '../core/filing';
 import { CategorySelect } from './category-select';
 import { Modal } from './modal';
 import { Toast } from './toast.service';
@@ -55,6 +56,7 @@ export class ImportDialog implements OnInit {
   protected readonly step = signal(1);
   protected readonly account = signal<string | null>(null);
   protected readonly fileName = signal('');
+  private rawText = '';
   protected readonly csv = signal<ParsedCsv | null>(null);
   protected readonly map = signal<ColumnMap | null>(null);
   protected readonly preview = signal<PreviewRow[]>([]);
@@ -116,6 +118,7 @@ export class ImportDialog implements OnInit {
     if (!csv.header.length || !csv.rows.length)
       return this.error.set('That file has no rows to import.');
     this.fileName.set(name);
+    this.rawText = text;
     this.csv.set(csv);
     const acct = this.account();
     const saved = acct ? ((await this.store.lastColumnMap(acct)) as ColumnMap | null) : null;
@@ -201,6 +204,31 @@ export class ImportDialog implements OnInit {
     this.preview.update((rows) => rows.map((r) => (r.line === line ? { ...r, include } : r)));
   }
 
+  /** Keeps the bank file in Files › Statements so the source of every row stays on record. */
+  private async keepStatement(accountId: string, dates: string[]): Promise<string | null> {
+    try {
+      const blob = new Blob([this.rawText], { type: 'text/csv' });
+      const { hash, existing } = await this.store.findDuplicate(blob);
+      if (existing) return existing.id;
+      const a = this.store.accounts().find((x) => x.id === accountId);
+      const last = [...dates].sort().at(-1) ?? today();
+      const who = [a?.institution_name, a?.name].filter(Boolean).map((x) => slug(x!));
+      const f = await this.store.saveFile(blob, {
+        file_name: `${last}_${who.join('_') || 'Bank'}_Import.csv`,
+        original_name: this.fileName(),
+        folder_path: 'Statements',
+        kind: 'statement',
+        vendor_name: a?.institution_name ?? a?.name ?? null,
+        amount: null,
+        doc_date: last,
+        hash,
+      });
+      return f.id;
+    } catch {
+      return null;
+    }
+  }
+
   protected async commit(): Promise<void> {
     const rows = this.toImport();
     const acct = this.account()!;
@@ -231,7 +259,12 @@ export class ImportDialog implements OnInit {
         })),
       );
       const waiting = created.filter((t) => t.review_status === 'needs_review').length;
+      const fileId = await this.keepStatement(
+        acct,
+        rows.map((r) => r.date!),
+      );
       await this.store.updateImport(batch.id, {
+        file_id: fileId,
         rows_imported: created.length,
         rows_duplicate: this.dupes(),
         status: waiting ? 'needs_review' : 'complete',

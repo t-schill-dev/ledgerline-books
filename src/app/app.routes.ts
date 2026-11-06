@@ -46,7 +46,10 @@ export const routes: Routes = [
         path: 'accounts/:id',
         loadComponent: () => import('./pages/accounts/account-detail').then((m) => m.AccountDetail),
       },
-      placeholder('files', 'Files'),
+      {
+        path: 'files',
+        loadComponent: () => import('./pages/files/files').then((m) => m.Files),
+      },
       placeholder('reports', 'Reports'),
       {
         path: 'settings',

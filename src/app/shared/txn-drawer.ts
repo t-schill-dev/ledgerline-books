@@ -8,6 +8,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { extensionOf, fileNameFor, folderForCategory } from '../core/filing';
 import { BooksStore } from '../core/books.store';
 import { longDate, money } from '../core/format';
 import { CategorySelect } from './category-select';
@@ -17,7 +19,7 @@ import { Toast } from './toast.service';
 /** Side panel with one transaction's details; changes save as you make them. */
 @Component({
   selector: 'app-txn-drawer',
-  imports: [FormsModule, CategorySelect, RuleDialog],
+  imports: [FormsModule, RouterLink, CategorySelect, RuleDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'closeIfTop()' },
   template: `@if (txn(); as t) {
@@ -79,6 +81,25 @@ import { Toast } from './toast.service';
           (change)="save({ memo: $any($event.target).value || null })"
           [placeholder]="isMeal() ? 'Who attended and the business purpose' : 'Add a note'"
         />
+      </div>
+      <div class="field">
+        <span class="lbl-sm">Receipts and documents</span>
+        @for (f of docs(); track f.id) {
+          <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+            <a
+              [routerLink]="['/files']"
+              [queryParams]="{ open: f.id }"
+              style="word-break:break-all;font-size:13px"
+              >{{ f.file_name }}</a
+            >
+            <button class="btn ghost sm" type="button" (click)="unlink(f.id)">Unlink</button>
+          </div>
+        } @empty {
+          <span class="sub" style="font-size:13px">None attached.</span>
+        }
+        <label class="btn sm" style="justify-self:start"
+          >Attach a file<input type="file" hidden (change)="attach($event)"
+        /></label>
       </div>
       @if (t.ai_reason) {
         <div class="ai-line">
@@ -155,6 +176,50 @@ export class TxnDrawer {
       mcp: 'Added from claude.ai',
     }[s ?? 'manual'];
   });
+
+  protected readonly docs = computed(() => {
+    this.store.fileLinks();
+    return this.store.filesFor(this.txnId());
+  });
+
+  /** Files the picked document next to the transaction's category and links it. */
+  protected async attach(e: Event): Promise<void> {
+    const el = e.target as HTMLInputElement;
+    const file = el.files?.[0];
+    el.value = '';
+    const t = this.txn();
+    if (!file || !t) return;
+    const { hash, existing } = await this.store.findDuplicate(file);
+    if (existing) {
+      await this.store.linkFile(t.id, existing.id);
+      this.toast.show(`Linked ${existing.file_name}`);
+      return;
+    }
+    const vendor = t.payee_name || t.description_raw || 'Document';
+    const kind = t.amount > 0 ? 'invoice' : 'receipt';
+    const folder = folderForCategory(this.category());
+    const name = fileNameFor(
+      { date: t.txn_date, vendor, amount: t.amount, kind },
+      extensionOf(file.name),
+    );
+    await this.store.saveFile(file, {
+      file_name: name,
+      original_name: file.name,
+      folder_path: folder,
+      kind,
+      vendor_name: vendor,
+      amount: t.amount,
+      doc_date: t.txn_date,
+      transaction_id: t.id,
+      hash,
+    });
+    this.toast.show(`Attached and filed in ${folder.split('/').join(' / ')}`);
+  }
+
+  protected async unlink(fileId: string): Promise<void> {
+    await this.store.unlinkFile(this.txnId(), fileId);
+    this.toast.show('Unlinked. The file stays in Files.');
+  }
 
   protected closeIfTop(): void {
     if (!this.ruleOpen()) this.closed.emit();
