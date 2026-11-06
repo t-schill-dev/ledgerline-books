@@ -11,6 +11,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { markActive } from '../core/activity';
 import { APP_CONFIG } from '../core/app-config';
 import { BooksStore } from '../core/books.store';
+import { startGuest } from '../core/guest';
 
 type Mode = 'in' | 'up' | 'reset';
 
@@ -27,6 +28,19 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
   selector: 'app-login',
   imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .guest {
+      display: grid;
+      gap: 6px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      text-align: center;
+    }
+    .guest .sub {
+      margin: 0;
+      font-size: 12px;
+    }
+  `,
   template: `<form class="panel auth" (ngSubmit)="submit()">
     <div>
       <h1>Ledgerline</h1>
@@ -66,6 +80,10 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
       <button class="btn ghost" type="button" (click)="setMode('up')">
         New here? Create a login
       </button>
+      <div class="guest">
+        <button class="btn" type="button" (click)="tryAsGuest()">Try it with sample data</button>
+        <p class="sub">No login needed. Made-up books, kept in this tab only.</p>
+      </div>
     } @else {
       <button class="btn ghost" type="button" (click)="setMode('in')">Back to sign in</button>
     }
@@ -85,6 +103,8 @@ export class Login implements OnInit {
   protected readonly isError = signal(false);
 
   ngOnInit(): void {
+    // A guest already has books in this tab; there's no login to show.
+    if (this.store.isGuest) return void this.router.navigateByUrl('/');
     if (this.route.snapshot.queryParamMap.get('reason') === 'idle' || this.store.signedOutIdle())
       this.message.set(
         `You were signed out after ${APP_CONFIG.idleSignOutMinutes} minutes without activity.`,
@@ -94,6 +114,12 @@ export class Login implements OnInit {
   protected setMode(m: Mode): void {
     this.mode.set(m);
     this.message.set('');
+  }
+
+  /** Reloads into guest mode; the guard then sets up the sample books. */
+  protected tryAsGuest(): void {
+    startGuest();
+    location.assign('/');
   }
 
   protected async submit(): Promise<void> {

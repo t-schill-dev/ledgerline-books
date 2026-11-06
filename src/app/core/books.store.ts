@@ -2,6 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthUser, BACKEND } from './backend';
 import { suggest } from './categorize';
 import { cents } from './format';
+import { isGuest } from './guest';
 import {
   Account,
   BankConnection,
@@ -55,6 +56,8 @@ export class BooksStore {
   readonly taxParameters = signal<TaxParameter[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
+  /** A visitor trying sample books in this tab (see guest.ts). */
+  readonly isGuest = this.isDemo && isGuest();
   /** Set when the session was ended for inactivity, so Login can say why. */
   readonly signedOutIdle = signal(false);
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
