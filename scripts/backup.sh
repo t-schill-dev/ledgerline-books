@@ -3,7 +3,8 @@
 # the run in public.backups. Run by .github/workflows/backup.yml.
 #
 # Needs: SUPABASE_DB_URL, BACKUP_PASSPHRASE, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
-#        R2_SECRET_ACCESS_KEY, R2_BUCKET. Optional: BACKUP_KIND (weekly|monthly|manual).
+#        R2_SECRET_ACCESS_KEY, R2_BUCKET. Optional: BACKUP_KIND (weekly|monthly|manual),
+#        BACKUP_KEEP_WEEKLY_DAYS, BACKUP_KEEP_MONTHLY_DAYS, BACKUP_KEEP_MANUAL_DAYS.
 set -euo pipefail
 
 : "${SUPABASE_DB_URL:?}" "${BACKUP_PASSPHRASE:?}" "${R2_ACCOUNT_ID:?}" "${R2_BUCKET:?}"
@@ -11,9 +12,9 @@ set -euo pipefail
 
 KIND=${BACKUP_KIND:-weekly}
 case "$KIND" in
-  weekly) KEEP_DAYS=56 ;;    # 8 weekly copies
-  monthly) KEEP_DAYS=400 ;;  # about 13 months
-  manual) KEEP_DAYS=90 ;;
+  weekly) KEEP_DAYS=${BACKUP_KEEP_WEEKLY_DAYS:-56} ;;    # 8 weekly copies
+  monthly) KEEP_DAYS=${BACKUP_KEEP_MONTHLY_DAYS:-400} ;; # about 13 months
+  manual) KEEP_DAYS=${BACKUP_KEEP_MANUAL_DAYS:-90} ;;
   *) echo "Unknown BACKUP_KIND $KIND" >&2; exit 2 ;;
 esac
 

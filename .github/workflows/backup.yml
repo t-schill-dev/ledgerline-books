@@ -29,6 +29,10 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      # Optional repository variables; the script's defaults apply when unset.
+      BACKUP_KEEP_WEEKLY_DAYS: ${{ vars.BACKUP_KEEP_WEEKLY_DAYS }}
+      BACKUP_KEEP_MONTHLY_DAYS: ${{ vars.BACKUP_KEEP_MONTHLY_DAYS }}
+      BACKUP_KEEP_MANUAL_DAYS: ${{ vars.BACKUP_KEEP_MANUAL_DAYS }}
     steps:
       - uses: actions/checkout@v4
 

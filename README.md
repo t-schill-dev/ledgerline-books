@@ -63,7 +63,7 @@ Setup, once:
    - `BACKUP_PASSPHRASE`: a long random passphrase. Keep a copy in your password manager. Without it the backups can't be opened.
    - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
 
-Until the secrets exist, the workflow skips with a warning instead of failing.
+Until the secrets exist, the workflow skips with a warning instead of failing. To change how long copies are kept, add the repository variables `BACKUP_KEEP_WEEKLY_DAYS` (default 56), `BACKUP_KEEP_MONTHLY_DAYS` (400) or `BACKUP_KEEP_MANUAL_DAYS` (90).
 
 Restore a backup:
 
