@@ -7,11 +7,14 @@ import {
   Business,
   CategorizationRule,
   Category,
+  FileRecord,
   FilingStatus,
   ImportBatch,
   Profile,
   Transaction,
+  TransactionFile,
 } from './models';
+import { categoryForFolder, retainUntil, sha256 } from './filing';
 
 /**
  * App-wide state for the signed-in owner's books. Pages read the signals;
@@ -31,6 +34,8 @@ export class BooksStore {
   readonly categories = signal<Category[]>([]);
   readonly transactions = signal<Transaction[]>([]);
   readonly rules = signal<CategorizationRule[]>([]);
+  readonly files = signal<FileRecord[]>([]);
+  readonly fileLinks = signal<TransactionFile[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
@@ -98,14 +103,19 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules] = await Promise.all([
+    const [accounts, transactions, rules, files, fileLinks] = await Promise.all([
       this.backend.select('accounts', { business_id: businessId }),
       this.backend.select('transactions', { business_id: businessId }),
       this.backend.select('categorization_rules', { business_id: businessId }),
+      this.backend.select('files', { business_id: businessId }),
+      this.backend.select('transaction_files'),
     ]);
     this.accounts.set(accounts);
     this.transactions.set(transactions);
     this.rules.set(rules);
+    this.files.set(files);
+    const ids = new Set(files.map((f) => f.id));
+    this.fileLinks.set(fileLinks.filter((l) => ids.has(l.file_id)));
   }
 
   async signIn(email: string, password: string): Promise<void> {
@@ -120,6 +130,8 @@ export class BooksStore {
     this.accounts.set([]);
     this.transactions.set([]);
     this.rules.set([]);
+    this.files.set([]);
+    this.fileLinks.set([]);
     this.loading = null;
   }
 
@@ -273,6 +285,113 @@ export class BooksStore {
 
   updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
     return this.backend.update('import_batches', id, patch);
+  }
+
+  // ------------------------------------------------------------ files
+
+  /** The stored file with the same contents, if this exact file was filed before. */
+  async findDuplicate(blob: Blob): Promise<{ hash: string; existing: FileRecord | null }> {
+    const hash = await sha256(blob);
+    return { hash, existing: this.files().find((f) => f.sha256 === hash) ?? null };
+  }
+
+  /**
+   * Stores a file in its folder and links it to a transaction when given.
+   * The storage path never changes; renames and moves only touch the row.
+   */
+  async saveFile(
+    blob: Blob,
+    meta: {
+      file_name: string;
+      original_name: string;
+      folder_path: string;
+      kind: FileRecord['kind'];
+      vendor_name: string | null;
+      amount: number | null;
+      doc_date: string | null;
+      transaction_id?: string | null;
+      hash?: string;
+    },
+  ): Promise<FileRecord> {
+    const b = this.requireBusiness();
+    const hash = meta.hash ?? (await sha256(blob));
+    const path = `${b.id}/${crypto.randomUUID()}/${meta.file_name.replace(/[^\w.-]+/g, '_')}`;
+    await this.backend.uploadFile(path, blob);
+    const now = new Date().toISOString();
+    const [file] = await this.backend.insert('files', [
+      {
+        business_id: b.id,
+        storage_path: path,
+        file_name: meta.file_name,
+        original_name: meta.original_name,
+        folder_path: meta.folder_path,
+        status: 'filed',
+        mime_type: blob.type || null,
+        size_bytes: blob.size,
+        sha256: hash,
+        kind: meta.kind,
+        category_id: categoryForFolder(meta.folder_path, this.categories()),
+        vendor_name: meta.vendor_name,
+        amount: meta.amount,
+        doc_date: meta.doc_date,
+        filed_by: 'user',
+        filed_at: now,
+        retain_until: retainUntil(meta.doc_date ?? now.slice(0, 10)),
+      },
+    ]);
+    this.files.update((list) => [...list, file]);
+    if (meta.transaction_id) await this.linkFile(meta.transaction_id, file.id);
+    return file;
+  }
+
+  async updateFile(id: string, patch: Partial<FileRecord>): Promise<FileRecord> {
+    if (patch.folder_path)
+      patch = { ...patch, category_id: categoryForFolder(patch.folder_path, this.categories()) };
+    const f = await this.backend.update('files', id, patch);
+    this.files.update((list) => list.map((x) => (x.id === id ? f : x)));
+    return f;
+  }
+
+  /** Removes a file uploaded by mistake, with its links and stored contents. */
+  async deleteFile(f: FileRecord): Promise<void> {
+    await this.backend.remove('transaction_files', { file_id: f.id });
+    await this.backend.remove('files', { id: f.id });
+    await this.backend.removeFile(f.storage_path).catch(() => undefined);
+    this.fileLinks.update((l) => l.filter((x) => x.file_id !== f.id));
+    this.files.update((list) => list.filter((x) => x.id !== f.id));
+  }
+
+  async linkFile(transactionId: string, fileId: string): Promise<void> {
+    if (this.fileLinks().some((l) => l.transaction_id === transactionId && l.file_id === fileId))
+      return;
+    const [link] = await this.backend.insert('transaction_files', [
+      { transaction_id: transactionId, file_id: fileId, match_method: 'manual' },
+    ]);
+    this.fileLinks.update((l) => [...l, link]);
+  }
+
+  async unlinkFile(transactionId: string, fileId: string): Promise<void> {
+    await this.backend.remove('transaction_files', {
+      transaction_id: transactionId,
+      file_id: fileId,
+    });
+    this.fileLinks.update((l) =>
+      l.filter((x) => !(x.transaction_id === transactionId && x.file_id === fileId)),
+    );
+  }
+
+  filesFor(transactionId: string): FileRecord[] {
+    const ids = new Set(
+      this.fileLinks()
+        .filter((l) => l.transaction_id === transactionId)
+        .map((l) => l.file_id),
+    );
+    return this.files().filter((f) => ids.has(f.id));
+  }
+
+  transactionFor(fileId: string): Transaction | undefined {
+    const link = this.fileLinks().find((l) => l.file_id === fileId);
+    return link ? this.transactions().find((t) => t.id === link.transaction_id) : undefined;
   }
 
   // ------------------------------------------------------------ rules
