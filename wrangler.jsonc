@@ -1,0 +1,14 @@
+// Cloudflare Workers static-assets deploy for the built Angular app.
+// Production deploys run `npx wrangler deploy`; other branches (uat, feature/*)
+// run `npx wrangler versions upload` and get their own preview URL.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ledgerline-books",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist/ledgerline-books/browser",
+    // Unknown paths serve index.html so Angular routes like /expenses load directly.
+    "not_found_handling": "single-page-application"
+  },
+  "preview_urls": true
+}
