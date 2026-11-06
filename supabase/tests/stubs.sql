@@ -12,5 +12,6 @@ create or replace function storage.foldername(name text) returns text[] language
 alter table storage.objects enable row level security;
 do $$ begin
   if not exists (select from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
+  if not exists (select from pg_roles where rolname = 'anon') then create role anon; end if;
 end $$;
 grant usage on schema public, auth, storage to authenticated;
