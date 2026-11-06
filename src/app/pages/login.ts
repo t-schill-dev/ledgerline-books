@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { markActive } from '../core/activity';
+import { APP_CONFIG } from '../core/app-config';
 import { BooksStore } from '../core/books.store';
 
 @Component({
@@ -46,7 +48,7 @@ import { BooksStore } from '../core/books.store';
     </button>
   </form>`,
 })
-export class Login {
+export class Login implements OnInit {
   private readonly store = inject(BooksStore);
   private readonly router = inject(Router);
   protected email = '';
@@ -55,6 +57,14 @@ export class Login {
   protected readonly busy = signal(false);
   protected readonly message = signal('');
   protected readonly isError = signal(false);
+  private readonly route = inject(ActivatedRoute);
+
+  ngOnInit(): void {
+    if (this.route.snapshot.queryParamMap.get('reason') === 'idle' || this.store.signedOutIdle())
+      this.message.set(
+        `You were signed out after ${APP_CONFIG.idleSignOutMinutes} minutes without activity.`,
+      );
+  }
 
   protected toggle(): void {
     this.mode.update((m) => (m === 'in' ? 'up' : 'in'));
@@ -71,6 +81,7 @@ export class Login {
       } else {
         const user = await this.store.backend.signUp(this.email, this.password);
         if (user) {
+          markActive();
           await this.store.reload();
           await this.router.navigateByUrl('/');
         } else {
