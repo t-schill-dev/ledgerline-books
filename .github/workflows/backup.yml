@@ -5,6 +5,10 @@ name: Backup
 on:
   schedule:
     - cron: '17 7 * * 0' # Sundays 07:17 UTC
+  # Temporary: run once from the PR branch to test, since "Run workflow" only
+  # appears once this file is on main. Removed before merge.
+  push:
+    branches: [feature/backup-workflow]
   workflow_dispatch:
     inputs:
       kind:
@@ -63,7 +67,7 @@ jobs:
       - name: Back up
         if: steps.ready.outputs.ok == 'true'
         env:
-          BACKUP_KIND: ${{ inputs.kind }}
+          BACKUP_KIND: ${{ inputs.kind || (github.event_name == 'push' && 'manual') || '' }}
         run: |
           # Scheduled runs have no input: the first Sunday of the month is the monthly copy.
           if [ -z "$BACKUP_KIND" ]; then
