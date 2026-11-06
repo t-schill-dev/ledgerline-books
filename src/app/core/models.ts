@@ -1,0 +1,206 @@
+// Row shapes shared by both backends. Names match the Postgres columns in
+// supabase/migrations so the same objects work in demo and Supabase mode.
+
+export type Id = string;
+export type FilingStatus = 'single' | 'mfj' | 'mfs' | 'hoh';
+export type CategoryKind = 'income' | 'cogs' | 'expense' | 'non_pl';
+
+export interface Profile {
+  id: Id;
+  full_name: string;
+  filing_status: FilingStatus;
+  state: string | null;
+  state_tax_rate: number;
+  other_income_estimate: number;
+}
+
+export interface Business {
+  id: Id;
+  owner_id: Id;
+  legal_name: string;
+  entity_type: 'sole_prop' | 'smllc' | 'multi_llc' | 's_corp' | 'c_corp';
+  tax_form: 'schedule_c' | '1065' | '1120s' | '1120';
+  accounting_method: 'cash' | 'accrual';
+  books_closed_through: string | null;
+  setup_completed_at: string | null;
+  created_at: string;
+}
+
+export type AccountType =
+  | 'checking'
+  | 'savings'
+  | 'credit_card'
+  | 'loan'
+  | 'cash'
+  | 'payment_processor'
+  | 'asset'
+  | 'equity';
+export type AccountSource = 'teller' | 'plaid' | 'simplefin' | 'upload' | 'manual';
+
+export interface Account {
+  id: Id;
+  business_id: Id;
+  name: string;
+  type: AccountType;
+  institution_name: string | null;
+  mask_last4: string | null;
+  opening_balance: number;
+  opening_balance_date: string | null;
+  source: AccountSource;
+  bank_connection_id: Id | null;
+  last_reconciled_date: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Category {
+  id: Id;
+  business_id: Id | null;
+  parent_id: Id | null;
+  code: string | null;
+  name: string;
+  kind: CategoryKind;
+  schedule_c_line: string | null;
+  form_1120s_line: string | null;
+  deductible_pct: number;
+  default_business_use_pct: number;
+  is_system: boolean;
+  is_active: boolean;
+  sort_order: number | null;
+  notes: string | null;
+}
+
+export type ReviewStatus = 'needs_review' | 'reviewed';
+export type SuggestionSource = 'rule' | 'past_match' | 'ai';
+
+export interface Transaction {
+  id: Id;
+  business_id: Id;
+  account_id: Id;
+  txn_date: string;
+  amount: number;
+  description_raw: string | null;
+  payee_name: string | null;
+  category_id: Id | null;
+  business_use_pct: number;
+  memo: string | null;
+  review_status: ReviewStatus;
+  source: 'bank_feed' | 'upload' | 'manual' | 'mcp';
+  external_id: string | null;
+  import_batch_id: Id | null;
+  suggested_category_id: Id | null;
+  suggestion_source: SuggestionSource | null;
+  ai_reason: string | null;
+  rule_id: Id | null;
+  deleted_at: string | null;
+  created_at: string;
+}
+
+export interface CategorizationRule {
+  id: Id;
+  business_id: Id;
+  priority: number;
+  match_field: 'description' | 'payee' | 'amount' | 'account';
+  match_operator: 'contains' | 'equals' | 'starts_with' | 'regex' | 'between';
+  match_value: string;
+  account_id: Id | null;
+  set_category_id: Id;
+  set_business_use_pct: number | null;
+  auto_accept: boolean;
+  created_by: 'user' | 'ai_suggested';
+  times_applied: number;
+  created_at: string;
+}
+
+export interface FileRecord {
+  id: Id;
+  business_id: Id;
+  storage_path: string;
+  file_name: string;
+  original_name: string | null;
+  folder_path: string;
+  status: 'reading' | 'needs_check' | 'ready' | 'filed';
+  mime_type: string | null;
+  size_bytes: number | null;
+  sha256: string | null;
+  kind: 'receipt' | 'statement' | 'invoice' | 'w9' | 'tax_form' | 'contract' | 'other';
+  category_id: Id | null;
+  vendor_name: string | null;
+  amount: number | null;
+  doc_date: string | null;
+  filed_by: 'user' | 'ai_confirmed' | null;
+  filed_at: string | null;
+  retain_until: string | null;
+  uploaded_at: string;
+}
+
+export interface TransactionFile {
+  transaction_id: Id;
+  file_id: Id;
+  match_method: 'manual' | 'ai' | 'email_forward';
+}
+
+export interface ImportBatch {
+  id: Id;
+  business_id: Id;
+  account_id: Id;
+  file_id: Id | null;
+  format: 'csv' | 'ofx' | 'qfx' | 'pdf' | 'api_sync';
+  column_map: Record<string, unknown> | null;
+  rows_total: number | null;
+  rows_imported: number | null;
+  rows_duplicate: number | null;
+  status: 'processing' | 'needs_review' | 'complete' | 'rolled_back';
+  created_at: string;
+}
+
+export interface BankConnection {
+  id: Id;
+  business_id: Id;
+  provider: 'teller' | 'plaid' | 'simplefin';
+  institution_name: string | null;
+  status: 'active' | 'needs_reauth' | 'disconnected' | 'error';
+  last_synced_at: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface EstimatedPayment {
+  id: Id;
+  business_id: Id;
+  tax_year: number;
+  quarter: number;
+  jurisdiction: 'federal' | 'state';
+  paid_date: string | null;
+  amount: number | null;
+  transaction_id: Id | null;
+}
+
+export interface MileageLog {
+  id: Id;
+  business_id: Id;
+  trip_date: string;
+  vehicle: string | null;
+  purpose: string;
+  from_location: string | null;
+  to_location: string | null;
+  miles: number;
+  rate_per_mile: number;
+}
+
+/** Tables the app reads and writes through a backend. */
+export interface Tables {
+  profiles: Profile;
+  businesses: Business;
+  accounts: Account;
+  categories: Category;
+  transactions: Transaction;
+  categorization_rules: CategorizationRule;
+  files: FileRecord;
+  transaction_files: TransactionFile;
+  import_batches: ImportBatch;
+  bank_connections: BankConnection;
+  estimated_payments: EstimatedPayment;
+  mileage_logs: MileageLog;
+}
+export type TableName = keyof Tables;

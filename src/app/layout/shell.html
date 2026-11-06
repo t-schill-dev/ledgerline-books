@@ -1,0 +1,54 @@
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      Ledgerline<small>{{ businessLine() }}</small>
+    </div>
+    <nav aria-label="Main">
+      @for (item of nav; track item.path) {
+        <a
+          class="nav-btn"
+          [routerLink]="item.path"
+          routerLinkActive
+          #rla="routerLinkActive"
+          [attr.aria-current]="rla.isActive ? 'page' : null"
+        >
+          <app-icon [name]="item.icon" />{{ item.label }}
+        </a>
+      }
+    </nav>
+    <div class="side-foot">
+      @if (store.isDemo) {
+        <span><span class="pill warn">Demo mode</span></span>
+        <span>Data is saved in this browser only.</span>
+      } @else if (store.user(); as u) {
+        <span
+          >Signed in as <b>{{ u.email }}</b></span
+        >
+        <button class="btn sm" type="button" (click)="store.signOut()">Sign out</button>
+      }
+    </div>
+  </aside>
+  <main>
+    <div class="wrap"><router-outlet /></div>
+  </main>
+</div>
+<nav class="tabbar" aria-label="Main">
+  @for (item of tabs; track item.path) {
+    <a
+      [routerLink]="item.path"
+      routerLinkActive
+      #rla="routerLinkActive"
+      [attr.aria-current]="rla.isActive ? 'page' : null"
+    >
+      <app-icon [name]="item.icon" />{{ item.label }}
+    </a>
+  }
+  <a
+    routerLink="more"
+    routerLinkActive
+    #more="routerLinkActive"
+    [attr.aria-current]="more.isActive ? 'page' : null"
+  >
+    <app-icon name="more" />More
+  </a>
+</nav>
