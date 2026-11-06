@@ -22,6 +22,7 @@ import {
 } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
 import { RuleDialog } from '../../shared/rule-dialog';
+import { CategoryManager } from './category-manager';
 import { Toast } from '../../shared/toast.service';
 
 const LAST_EXPORT_KEY = 'll_last_backup_download';
@@ -36,7 +37,7 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
 /** Business and tax profile, bank connections, backups, rules and categories. */
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, PageHead, RuleDialog],
+  imports: [FormsModule, PageHead, RuleDialog, CategoryManager],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.html',
 })
@@ -243,6 +244,7 @@ export class Settings implements OnInit {
         connections,
         payments,
         trips,
+        categoryPrefs,
       ] = await Promise.all([
         db.select('profiles', { id: user.id }),
         db.select('accounts', own),
@@ -254,6 +256,7 @@ export class Settings implements OnInit {
         db.select('bank_connections', own),
         db.select('estimated_payments', own),
         db.select('mileage_logs', own),
+        db.select('category_preferences', own),
       ]);
       const snap = buildSnapshot(
         {
@@ -261,6 +264,7 @@ export class Settings implements OnInit {
           businesses: [biz],
           accounts,
           categories,
+          category_preferences: categoryPrefs,
           transactions,
           categorization_rules: rules,
           files,
@@ -291,9 +295,6 @@ export class Settings implements OnInit {
   protected readonly editing = signal<CategorizationRule | 'new' | null>(null);
   protected readonly rules = computed(() =>
     [...this.store.rules()].sort((a, b) => b.created_at.localeCompare(a.created_at)),
-  );
-  protected readonly plCategories = computed(() =>
-    this.store.activeCategories().filter((c) => c.kind !== 'non_pl'),
   );
 
   protected accountName(id: string | null): string {

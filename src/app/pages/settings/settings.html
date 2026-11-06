@@ -312,31 +312,7 @@
       </div>
     }
   </div>
-  <div class="panel" style="grid-column: 1/-1">
-    <div class="panel-h"><h2>Categories</h2></div>
-    <div class="tbl-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Category</th>
-            <th>Schedule C line</th>
-            <th class="amt">Deductible</th>
-            <th class="amt hide-sm">Default business use</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (c of plCategories(); track c.id) {
-            <tr>
-              <td>{{ c.name }}</td>
-              <td class="num">{{ c.schedule_c_line }}</td>
-              <td class="amt num">{{ c.deductible_pct }}%</td>
-              <td class="amt num hide-sm">{{ c.default_business_use_pct }}%</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-  </div>
+  <app-category-manager class="panel" style="grid-column: 1/-1" />
 </div>
 @if (editing()) {
   <app-rule-dialog [rule]="editRule()" (closed)="editing.set(null)" />

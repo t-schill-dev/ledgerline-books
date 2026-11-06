@@ -16,7 +16,8 @@ do $$ begin
   assert (select count(*) from public.businesses) = 1, 'user one should see one business';
   assert (select count(*) from public.transactions) = 1, 'user one should see one transaction';
   assert (select description_raw from public.transactions) = 'one', 'user one sees own transaction';
-  assert (select count(*) from public.categories where is_system) = 41, 'system categories visible';
+  assert (select count(*) from public.categories where is_system and is_default) = 41, 'recommended categories visible';
+  assert (select count(*) from public.categories where is_system and not is_default) = 30, 'catalogue visible';
   assert (select count(*) from public.tax_parameters) > 40, 'tax parameters visible';
 end $$;
 -- inserting into someone else's business must fail
@@ -78,3 +79,47 @@ do $$ begin
   end;
 end $$;
 reset role;
+
+-- category choices: each business sets its own, only for system categories
+insert into public.categories (id, business_id, name, kind) values
+  ('cccccccc-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000002', 'Two custom', 'expense');
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  insert into public.category_preferences (business_id, category_id, enabled, name)
+    select 'aaaaaaaa-0000-0000-0000-000000000001', id, true, 'Ads online' from public.categories where code = 'online_ads';
+  assert (select count(*) from public.category_preferences) = 1, 'own preference saved';
+  insert into public.categories (business_id, parent_id, name, kind, schedule_c_line)
+    select 'aaaaaaaa-0000-0000-0000-000000000001', id, 'Drone parts', 'expense', '22' from public.categories where code = 'supplies';
+  assert (select count(*) from public.categories where name = 'Drone parts') = 1, 'custom category added';
+  update public.categories set name = 'Hacked' where code = 'supplies';
+  assert (select name from public.categories where code = 'supplies') = 'Supplies', 'system category unchanged';
+  begin
+    insert into public.category_preferences (business_id, category_id, enabled)
+      select 'aaaaaaaa-0000-0000-0000-000000000002', id, false from public.categories where code = 'meals';
+    raise exception 'preference saved for another business';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.category_preferences (business_id, category_id, enabled)
+      select 'aaaaaaaa-0000-0000-0000-000000000001', id, false from public.categories where name = 'Drone parts';
+    raise exception 'preference saved for a custom category';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.categories (business_id, name, kind, deductible_pct)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', 'Too much', 'expense', 150);
+    raise exception 'deductible share over 100 accepted';
+  exception when check_violation then null;
+  end;
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  assert (select count(*) from public.category_preferences) = 0, 'other business preferences hidden';
+  assert (select count(*) from public.categories where name = 'Drone parts') = 0, 'other business custom category hidden';
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from public.audit_log where table_name = 'category_preferences') = 1, 'preference audited';
+end $$;
+select 'Category tests passed' as result;
