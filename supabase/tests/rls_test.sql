@@ -1,5 +1,4 @@
 -- Two users each see only their own business data; closed periods and hard deletes are blocked.
-grant execute on all functions in schema public to authenticated;
 insert into auth.users (id) values ('11111111-1111-1111-1111-111111111111'), ('22222222-2222-2222-2222-222222222222');
 insert into public.businesses (id, owner_id, legal_name) values
   ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'User One LLC'),
