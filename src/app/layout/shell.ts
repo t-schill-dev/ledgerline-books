@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { BooksStore } from '../core/books.store';
+import { endGuest } from '../core/guest';
 import { Toast } from '../shared/toast.service';
 import { Icon } from './icon';
 
@@ -27,6 +28,16 @@ const TABS = ['dashboard', 'review', 'expenses', 'accounts', 'reports'];
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
+  styles: `
+    .guest-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+  `,
 })
 export class Shell {
   protected readonly store = inject(BooksStore);
@@ -36,6 +47,12 @@ export class Shell {
   protected async signOut(): Promise<void> {
     await this.store.signOut();
     await this.router.navigateByUrl('/login');
+  }
+
+  /** Throws the sample books away and reloads, so the app is back on the real login. */
+  protected exitGuest(): void {
+    endGuest();
+    location.assign('/login');
   }
   protected readonly nav = NAV;
   protected readonly tabs = NAV.filter((n) => TABS.includes(n.path));
