@@ -87,7 +87,8 @@ export class Dashboard {
     void this.store.updateProfile({ filing_status: s });
   }
 
+  /** 0.22 -> "22%", 0.9235 -> "92.35%". */
   protected pct(n: number): string {
-    return `${Math.round(n * 100)}%`;
+    return `${+(n * 100).toFixed(2)}%`;
   }
 }

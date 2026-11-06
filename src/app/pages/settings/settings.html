@@ -81,7 +81,7 @@
             name="state_rate"
             type="number"
             min="0"
-            max="15"
+            [max]="config.maxStateTaxRatePct"
             step="0.01"
             inputmode="decimal"
             [(ngModel)]="form.state_rate_pct"
@@ -212,7 +212,7 @@
         <dt>Last automatic backup</dt>
         <dd>
           {{ dateTime(b.finished_at ?? b.started_at) }}
-          @if (backupAge(b) > 8) {
+          @if (backupAge(b) > config.backupStaleDays) {
             <span class="pill warn">{{ backupAge(b) }} days ago</span>
           }
         </dd>

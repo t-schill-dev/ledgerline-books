@@ -276,7 +276,7 @@ export class BooksStore {
     return this.updateTransaction(t.id, patch);
   }
 
-  /** Transactions are kept for 7 years, so "delete" only hides them. */
+  /** Transactions are kept for the retention period, so "delete" only hides them. */
   deleteTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { deleted_at: new Date().toISOString() });
   }

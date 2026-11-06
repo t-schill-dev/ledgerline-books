@@ -48,6 +48,9 @@ export class Reports {
   protected readonly homeOffice = computed(
     () => this.schedule().lines.find((l) => l.line === '30')?.amount ?? 0,
   );
+  protected readonly mealsPct = computed(
+    () => this.store.categoryByCode().get('meals')?.deductible_pct ?? 0,
+  );
   protected readonly pending = computed(
     () => this.store.reviewQueue().filter((t) => t.txn_date.startsWith(String(this.year()))).length,
   );

@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { APP_CONFIG } from '../../core/app-config';
 import { backupFileName, buildSnapshot, downloadJson } from '../../core/backup';
 import { BooksStore } from '../../core/books.store';
 import { describeRule } from '../../core/categorize';
@@ -48,6 +49,7 @@ export class Settings implements OnInit {
   protected readonly dateTime = dateTime;
   protected readonly money0 = money0;
   protected readonly sizeLabel = sizeLabel;
+  protected readonly config = APP_CONFIG;
 
   // ------------------------------------------------------------ profile
   protected form = {
@@ -104,7 +106,9 @@ export class Settings implements OnInit {
     const rate = Number(f.state_rate_pct);
     const other = Number(f.other_income);
     if (!f.legal_name.trim()) return this.toast.show('Enter the business name');
-    if (!(rate >= 0 && rate <= 15)) return this.toast.show('State tax rate should be 0 to 15%');
+    const max = APP_CONFIG.maxStateTaxRatePct;
+    if (!(rate >= 0 && rate <= max))
+      return this.toast.show(`State tax rate should be 0 to ${max}%`);
     if (!(other >= 0)) return this.toast.show('Other income can’t be negative');
     this.savingProfile.set(true);
     try {

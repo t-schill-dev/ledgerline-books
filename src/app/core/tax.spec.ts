@@ -58,6 +58,14 @@ describe('tax', () => {
     expect(incomeTax(50400, p.brackets)).toBeCloseTo(1240 + 38000 * 0.12);
   });
 
+  it('reads brackets and the SE floor from the parameters file', () => {
+    const p = taxParams(2026, 'mfj');
+    expect(p.brackets.map(([, r]) => r)).toEqual([0.1, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37]);
+    expect(p.brackets[0][0]).toBe(24800);
+    expect(p.brackets.at(-1)![0]).toBe(Infinity);
+    expect(p.seMinEarnings).toBe(400);
+  });
+
   it('estimates federal tax for a full year', () => {
     const totals = yearTotals(ledger, categories, 2026);
     const e = estimateTax(totals, {

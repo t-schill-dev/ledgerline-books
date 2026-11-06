@@ -103,6 +103,15 @@
   },
   "EST_TAX_DUE_Q4": {
    "all": "2027-01-15"
+  },
+  "BRACKET_TOP_RATE": {
+   "all": 0.37
+  },
+  "SE_MIN_EARNINGS": {
+   "all": 400
+  },
+  "FORM_1099_NEC_DUE": {
+   "all": "2027-02-01"
   }
  }
 }

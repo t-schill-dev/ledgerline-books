@@ -74,7 +74,9 @@
     <dl class="kv">
       <dt>Self-employment tax saved</dt>
       <dd>{{ money0(tax().savedSe) }}</dd>
-      <dt>Income tax saved{{ tax().qbiLimited ? '' : ' (after 20% QBI)' }}</dt>
+      <dt>
+        Income tax saved{{ tax().qbiLimited ? '' : ' (after ' + pct(params().qbiRate) + ' QBI)' }}
+      </dt>
       <dd>{{ money0(tax().savedIncome) }}</dd>
       <dt>Projected {{ year }} federal tax</dt>
       <dd>{{ money0(tax().federalTotal) }}</dd>
@@ -93,8 +95,9 @@
       }
     </dl>
     <p class="sub" style="font-size: 12px; margin-top: 10px">
-      Federal estimate, profit projected to a full year. Uses {{ params().year }} IRS figures: 15.3%
-      SE tax on 92.35% of profit, {{ money0(params().ssWageBase) }} wage base,
+      Federal estimate, profit projected to a full year. Uses {{ params().year }} IRS figures:
+      {{ pct(params().ssRate + params().medicareRate) }} SE tax on {{ pct(params().seFactor) }} of
+      profit, {{ money0(params().ssWageBase) }} wage base,
       {{ money0(params().stdDeduction) }} standard deduction.
       @if (tax().qbiLimited) {
         QBI left out above {{ money0(params().qbiThreshold) }} taxable income.
