@@ -1,0 +1,239 @@
+<app-page-head
+  title="Reports"
+  sub="Schedule C summary and year-end lists. Have your CPA review before filing."
+>
+  <select aria-label="Tax year" class="btn" [ngModel]="year()" (ngModelChange)="year.set(+$event)">
+    @for (y of years(); track y) {
+      <option [value]="y">{{ y }}</option>
+    }
+  </select>
+  <button class="btn" type="button" (click)="exportTransactions()">Export transactions</button>
+  <button class="btn primary" type="button" (click)="exportScheduleC()">Export Schedule C</button>
+</app-page-head>
+
+<div class="grid g-2">
+  <div class="panel">
+    <div class="panel-h">
+      <h2>Schedule C, {{ year() }}{{ year() === years()[0] ? ' (to date)' : '' }}</h2>
+      <span class="pill neutral">{{ method() }}</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Line</th>
+            <th>Description</th>
+            <th class="amt">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (l of incomeLines(); track l.line) {
+            <tr>
+              <td class="num">{{ l.line }}</td>
+              <td>{{ l.label }}</td>
+              <td class="amt num">{{ money(l.amount) }}</td>
+            </tr>
+          }
+          <tr>
+            <td class="num"><b>7</b></td>
+            <td><b>Gross income</b></td>
+            <td class="amt num">
+              <b>{{ money(schedule().grossIncome) }}</b>
+            </td>
+          </tr>
+          @for (l of expenseLines(); track l.line) {
+            <tr>
+              <td class="num">{{ l.line }}</td>
+              <td>{{ l.label }}</td>
+              <td class="amt num">{{ money(l.amount) }}</td>
+            </tr>
+          }
+          <tr>
+            <td class="num"><b>28</b></td>
+            <td><b>Total expenses</b></td>
+            <td class="amt num">
+              <b>{{ money(schedule().totalExpenses) }}</b>
+            </td>
+          </tr>
+          @if (homeOffice()) {
+            <tr>
+              <td class="num">30</td>
+              <td>Business use of home</td>
+              <td class="amt num">{{ money(homeOffice()) }}</td>
+            </tr>
+          }
+          <tr>
+            <td class="num"><b>31</b></td>
+            <td><b>Net profit</b></td>
+            <td class="amt num">
+              <b>{{ money(schedule().netProfit) }}</b>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub" style="font-size: 12px; margin-top: 8px">
+      Meals count at 50%, and mixed-use items at their business-use percentage. Line 27a is itemized
+      in Part V. Owner draws, transfers and tax payments are not expenses.
+      @if (pending()) {
+        <b>{{ pending() }} transactions in Review are not included yet.</b>
+      }
+    </p>
+  </div>
+
+  <div class="grid" style="align-content: start">
+    <div class="panel">
+      <div class="panel-h">
+        <h2>1099-NEC vendors</h2>
+        <span class="pill neutral">{{ money0(params().nec1099Threshold) }} threshold</span>
+      </div>
+      @for (v of vendors(); track v.payee) {
+        <div class="row" style="justify-content: space-between; padding: 6px 0">
+          <span class="desc"
+            >{{ v.payee }}<small>{{ v.w9OnFile ? 'W-9 on file' : 'No W-9 in Files' }}</small></span
+          >
+          <span class="row">
+            <span class="num">{{ money0(v.paid) }}</span>
+            <span class="pill" [class.warn]="v.needsForm" [class.neutral]="!v.needsForm">{{
+              v.needsForm ? 'File 1099-NEC' : 'Under threshold'
+            }}</span>
+          </span>
+        </div>
+      } @empty {
+        <p class="sub">No contractor or professional payments in {{ year() }}.</p>
+      }
+      <p class="sub" style="font-size: 12px">
+        Counts payments categorized as Contract labor, Legal and professional services, or
+        Commissions and fees. Card and PayPal payments are reported by the processor instead. Due to
+        the recipient and the IRS by {{ longDate(necDue()) }}.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">
+        <h2>Mileage log</h2>
+        @if (!logging()) {
+          <button class="btn sm" type="button" (click)="logging.set(true)">Log a trip</button>
+        }
+      </div>
+      @if (logging()) {
+        <form class="grid" style="gap: 10px" (ngSubmit)="saveTrip()">
+          <div class="grid g-2e" style="gap: 10px">
+            <div class="field">
+              <label for="mDate">Date</label>
+              <input
+                id="mDate"
+                type="date"
+                name="date"
+                [ngModel]="trip().date"
+                (ngModelChange)="setTrip({ date: $event })"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="mMiles">Miles</label>
+              <input
+                id="mMiles"
+                type="number"
+                min="0.1"
+                step="0.1"
+                name="miles"
+                inputmode="decimal"
+                [ngModel]="trip().miles"
+                (ngModelChange)="setTrip({ miles: $event })"
+                required
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label for="mPurpose">Business purpose</label>
+            <input
+              id="mPurpose"
+              name="purpose"
+              placeholder="Workshop at Brightway Logistics"
+              [ngModel]="trip().purpose"
+              (ngModelChange)="setTrip({ purpose: $event })"
+              required
+            />
+          </div>
+          <div class="grid g-2e" style="gap: 10px">
+            <div class="field">
+              <label for="mFrom">From</label>
+              <input
+                id="mFrom"
+                name="from"
+                [ngModel]="trip().from"
+                (ngModelChange)="setTrip({ from: $event })"
+              />
+            </div>
+            <div class="field">
+              <label for="mTo">To</label>
+              <input
+                id="mTo"
+                name="to"
+                [ngModel]="trip().to"
+                (ngModelChange)="setTrip({ to: $event })"
+              />
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn primary sm" type="submit">Save trip</button>
+            <button class="btn sm" type="button" (click)="logging.set(false)">Cancel</button>
+          </div>
+        </form>
+      }
+      @if (trips().length) {
+        <dl class="kv" style="margin: 10px 0">
+          <dt>Business miles</dt>
+          <dd>{{ miles().toLocaleString('en-US') }}</dd>
+          <dt>Deduction at {{ params().mileageRate * 100 }}¢ per mile</dt>
+          <dd>{{ money(mileageDeduction()) }}</dd>
+        </dl>
+        <div class="tbl-wrap">
+          <table>
+            <tbody>
+              @for (t of trips(); track t.id) {
+                <tr>
+                  <td class="num">{{ shortDate(t.trip_date) }}</td>
+                  <td class="desc">
+                    {{ t.purpose }}
+                    @if (t.from_location || t.to_location) {
+                      <small>{{ t.from_location }} → {{ t.to_location }}</small>
+                    }
+                  </td>
+                  <td class="amt num">{{ t.miles }} mi</td>
+                  <td class="amt">
+                    <button
+                      class="btn ghost sm"
+                      type="button"
+                      [attr.aria-label]="'Delete trip on ' + t.trip_date"
+                      (click)="deleteTrip(t.id)"
+                    >
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else if (!logging()) {
+        <p class="sub">
+          No trips logged in {{ year() }}. At {{ params().mileageRate * 100 }}¢ per mile, 1,000
+          business miles is a {{ money0(params().mileageRate * 1000) }} deduction.
+        </p>
+      }
+      @if (trips().length && carExpenses()) {
+        <div class="callout" style="margin-top: 10px">
+          You also have {{ money0(carExpenses()) }} of car expenses this year. For one vehicle, use
+          either the mileage rate or actual costs, not both.
+        </div>
+      } @else {
+        <p class="sub" style="font-size: 12px; margin-top: 8px">
+          Use either mileage or actual car costs for a vehicle, not both. Keep the purpose for each
+          trip.
+        </p>
+      }
+    </div>
+  </div>
+</div>

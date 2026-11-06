@@ -1,0 +1,157 @@
+<app-page-head [title]="greeting()" [sub]="subtitle" />
+
+@if (store.reviewQueue().length; as rc) {
+  <div class="panel row" style="justify-content: space-between; border-color: var(--warn)">
+    <div class="row">
+      <span class="pill warn">{{ rc }} to review</span>
+      <span>New transactions have suggested categories waiting for you.</span>
+    </div>
+    <a class="btn primary sm" routerLink="/review">Review now</a>
+  </div>
+}
+
+@if (empty()) {
+  <div class="panel empty">
+    No transactions yet. Import a CSV from
+    <a routerLink="/expenses">Expenses</a> or an account page, or add one by hand.
+  </div>
+}
+
+<div class="grid g-kpi">
+  <div class="panel kpi">
+    <span class="lbl">Income</span><span class="val pos">{{ money0(totals().income) }}</span>
+    <span class="note"
+      >{{ totals().deposits }} {{ totals().deposits === 1 ? 'deposit' : 'deposits' }}</span
+    >
+  </div>
+  <div class="panel kpi">
+    <span class="lbl">Expenses</span><span class="val neg">{{ money0(totals().expenses) }}</span>
+    <span class="note">Deductible {{ money0(totals().deductible) }} after meals and mixed use</span>
+  </div>
+  <div class="panel kpi">
+    <span class="lbl">Net profit</span><span class="val">{{ money0(totals().profit) }}</span>
+    <span class="note">Schedule C line 31, estimated</span>
+  </div>
+  <div class="panel kpi">
+    <span class="lbl">Cash on hand</span><span class="val">{{ money0(cash()) }}</span>
+    <span class="note"
+      >Across {{ accounts().length }} {{ accounts().length === 1 ? 'account' : 'accounts' }}</span
+    >
+  </div>
+</div>
+
+<div class="grid g-2">
+  <div class="panel">
+    <div class="panel-h">
+      <h2>Income and expenses by month</h2>
+      <div class="legend">
+        <span><i style="background: var(--income)"></i>Income</span>
+        <span><i style="background: var(--expense)"></i>Expenses</span>
+      </div>
+    </div>
+    <app-month-chart [months]="months()" />
+  </div>
+
+  <div class="panel tax-card">
+    <div class="panel-h">
+      <h2>Estimated tax savings</h2>
+      <select
+        aria-label="Filing status"
+        class="btn sm"
+        [ngModel]="filing()"
+        (ngModelChange)="setFiling($event)"
+      >
+        @for (s of statuses; track s[0]) {
+          <option [value]="s[0]">{{ s[1] }}</option>
+        }
+      </select>
+    </div>
+    <div class="tax-big">{{ money0(tax().savedSe + tax().savedIncome) }}</div>
+    <p class="sub" style="margin: 2px 0 12px">
+      saved by {{ money0(totals().deductible) }} of recorded deductions at a
+      {{ pct(tax().marginalRate) }} bracket
+    </p>
+    <dl class="kv">
+      <dt>Self-employment tax saved</dt>
+      <dd>{{ money0(tax().savedSe) }}</dd>
+      <dt>Income tax saved{{ tax().qbiLimited ? '' : ' (after 20% QBI)' }}</dt>
+      <dd>{{ money0(tax().savedIncome) }}</dd>
+      <dt>Projected {{ year }} federal tax</dt>
+      <dd>{{ money0(tax().federalTotal) }}</dd>
+      @if (tax().stateTax) {
+        <dt>Projected state tax</dt>
+        <dd>{{ money0(tax().stateTax) }}</dd>
+      }
+      <dt>Estimated payments made</dt>
+      <dd>{{ money0(tax().paid) }}</dd>
+      @if (tax().nextDue; as d) {
+        <dt class="tot">Q{{ d.quarter }} payment due {{ longDate(d.date) }}</dt>
+        <dd class="tot">{{ money0(d.amount) }}</dd>
+      } @else {
+        <dt class="tot">Left to pay with your return</dt>
+        <dd class="tot">{{ money0(tax().remaining) }}</dd>
+      }
+    </dl>
+    <p class="sub" style="font-size: 12px; margin-top: 10px">
+      Federal estimate, profit projected to a full year. Uses {{ params().year }} IRS figures: 15.3%
+      SE tax on 92.35% of profit, {{ money0(params().ssWageBase) }} wage base,
+      {{ money0(params().stdDeduction) }} standard deduction.
+      @if (tax().qbiLimited) {
+        QBI left out above {{ money0(params().qbiThreshold) }} taxable income.
+      }
+      @if (totals().pending) {
+        {{ totals().pending }} transactions still in Review are not counted.
+      }
+      Check with your CPA before paying.
+    </p>
+  </div>
+</div>
+
+<div class="grid g-2e">
+  <div class="panel">
+    <div class="panel-h">
+      <h2>Top expense categories</h2>
+      <a class="btn ghost sm" routerLink="/expenses">All expenses</a>
+    </div>
+    @for (r of top(); track r.category.id) {
+      <div class="bar-row">
+        <span>{{ r.category.name }}</span>
+        <div class="track"><div class="fill" [style.width.%]="r.pct"></div></div>
+        <span class="num">{{ money0(r.amount) }}</span>
+      </div>
+    } @empty {
+      <div class="empty">No expenses recorded this year.</div>
+    }
+  </div>
+  <div class="panel">
+    <div class="panel-h">
+      <h2>Accounts</h2>
+      <a class="btn ghost sm" routerLink="/accounts">Manage</a>
+    </div>
+    <div class="grid" style="gap: 10px">
+      @for (x of accounts(); track x.a.id) {
+        <a
+          class="row"
+          style="justify-content: space-between; color: inherit; text-decoration: none"
+          [routerLink]="['/accounts', x.a.id]"
+        >
+          <span class="desc"
+            >{{ x.a.name }}
+            @if (x.a.mask_last4) {
+              <span class="num" style="color: var(--faint)">••{{ x.a.mask_last4 }}</span>
+            }
+          </span>
+          <span class="num">{{ money(x.balance) }}</span>
+        </a>
+      }
+    </div>
+    @for (v of contractors(); track v.payee) {
+      <div class="callout" style="margin-top: 14px">
+        <b>{{ v.payee }}</b> has been paid {{ money0(v.paid) }} this year. A 1099-NEC is due by
+        {{ longDate(necDue) }} ({{ params().year }} threshold:
+        {{ money0(params().nec1099Threshold) }}).
+        {{ v.w9OnFile ? 'W-9 is on file.' : 'No W-9 on file yet.' }}
+      </div>
+    }
+  </div>
+</div>
