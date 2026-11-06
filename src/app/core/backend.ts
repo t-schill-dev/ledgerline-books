@@ -17,6 +17,12 @@ export interface Backend {
   signIn(email: string, password: string): Promise<AuthUser>;
   signUp(email: string, password: string): Promise<AuthUser | null>;
   signOut(): Promise<void>;
+  /** Checks the current password, then sets a new one for the signed-in user. */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  /** Emails a link that opens redirectTo signed in, to choose a new password. */
+  sendPasswordReset(email: string, redirectTo: string): Promise<void>;
+  /** Sets a new password for the session a reset link opened. */
+  setNewPassword(newPassword: string): Promise<void>;
 
   select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]>;
   insert<T extends TableName>(table: T, rows: Partial<Tables[T]>[]): Promise<Tables[T][]>;

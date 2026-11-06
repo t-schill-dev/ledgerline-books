@@ -25,6 +25,8 @@ export const APP_CONFIG = {
     'owner_draw',
     'estimated_tax',
   ],
+  /** Shortest password accepted when signing up or changing it. */
+  minPasswordLength: 8,
   /** Signed-in sessions end after this many minutes without activity. */
   idleSignOutMinutes: 30,
   /** Longest category name accepted. */
