@@ -1,0 +1,343 @@
+<app-page-head
+  title="Settings"
+  sub="Your business, bank connections, backups, rules and categories."
+/>
+<div class="grid g-2e">
+  <div class="panel" style="grid-column: 1/-1">
+    <div class="panel-h"><h2>Business and tax profile</h2></div>
+    <form class="grid" style="gap: 12px" (ngSubmit)="saveProfile()" (input)="dirty.set(true)">
+      <div class="grid g-3" style="gap: 12px">
+        <div class="field">
+          <label for="sName">Business name</label>
+          <input id="sName" name="legal_name" required [(ngModel)]="form.legal_name" />
+        </div>
+        <div class="field">
+          <label for="sOwner">Your name</label>
+          <input id="sOwner" name="full_name" [(ngModel)]="form.full_name" />
+        </div>
+        <div class="field">
+          <label for="sEntity">Entity type</label>
+          <select
+            id="sEntity"
+            name="entity_type"
+            [(ngModel)]="form.entity_type"
+            (ngModelChange)="entityChanged()"
+          >
+            <option value="smllc">Single-member LLC</option>
+            <option value="sole_prop">Sole proprietor</option>
+            <option value="multi_llc">Multi-member LLC</option>
+            <option value="s_corp">S corporation</option>
+            <option value="c_corp">C corporation</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sForm">Tax return</label>
+          <select
+            id="sForm"
+            name="tax_form"
+            [(ngModel)]="form.tax_form"
+            (ngModelChange)="dirty.set(true)"
+          >
+            <option value="schedule_c">Schedule C (Form 1040)</option>
+            <option value="1065">Form 1065</option>
+            <option value="1120s">Form 1120-S</option>
+            <option value="1120">Form 1120</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sMethod">Accounting method</label>
+          <select
+            id="sMethod"
+            name="accounting_method"
+            [(ngModel)]="form.accounting_method"
+            (ngModelChange)="dirty.set(true)"
+          >
+            <option value="cash">Cash</option>
+            <option value="accrual">Accrual</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sFiling">Filing status</label>
+          <select
+            id="sFiling"
+            name="filing_status"
+            [(ngModel)]="form.filing_status"
+            (ngModelChange)="dirty.set(true)"
+          >
+            <option value="single">Single</option>
+            <option value="mfj">Married filing jointly</option>
+            <option value="mfs">Married filing separately</option>
+            <option value="hoh">Head of household</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sState">State</label>
+          <input id="sState" name="state" maxlength="2" placeholder="FL" [(ngModel)]="form.state" />
+        </div>
+        <div class="field">
+          <label for="sRate">State income tax rate (%)</label>
+          <input
+            id="sRate"
+            name="state_rate"
+            type="number"
+            min="0"
+            [max]="config.maxStateTaxRatePct"
+            step="0.01"
+            inputmode="decimal"
+            [(ngModel)]="form.state_rate_pct"
+          />
+        </div>
+        <div class="field">
+          <label for="sOther">Other income this year ($)</label>
+          <input
+            id="sOther"
+            name="other_income"
+            type="number"
+            min="0"
+            step="100"
+            inputmode="numeric"
+            [(ngModel)]="form.other_income"
+          />
+        </div>
+      </div>
+      <p class="sub" style="font-size: 12px">
+        Filing status, state rate and other income (a spouse's wages, a W-2 job, interest) feed the
+        tax estimate on the dashboard. Use 0% for states without income tax, like Florida and Texas.
+      </p>
+      <div class="row" style="justify-content: flex-end">
+        @if (dirty()) {
+          <button class="btn sm" type="button" (click)="resetForm()">Undo changes</button>
+        }
+        <button class="btn primary sm" type="submit" [disabled]="savingProfile() || !dirty()">
+          {{ savingProfile() ? 'Saving…' : 'Save profile' }}
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h">
+      <h2>Bank connections</h2>
+      @if (store.isDemo && !connecting()) {
+        <button class="btn sm" type="button" (click)="connecting.set(true)">Connect a bank</button>
+      }
+    </div>
+    @if (!store.isDemo) {
+      <div class="callout" style="margin-bottom: 10px">
+        Automatic bank feeds use Teller, which isn't set up yet. Until then, import CSV statements
+        from each account page.
+      </div>
+    }
+    @if (connecting()) {
+      <form class="row" style="margin-bottom: 10px" (ngSubmit)="connectDemo()">
+        <input
+          aria-label="Bank name"
+          name="bank"
+          placeholder="Bank name"
+          style="flex: 1; min-width: 0"
+          class="btn"
+          [ngModel]="newBank()"
+          (ngModelChange)="newBank.set($event)"
+        />
+        <button class="btn primary sm" type="submit">Connect</button>
+        <button class="btn sm" type="button" (click)="connecting.set(false)">Cancel</button>
+      </form>
+    }
+    @for (c of connections(); track c.id) {
+      <div class="conn" [class.off]="c.status === 'disconnected'">
+        <div class="row" style="justify-content: space-between">
+          <span class="desc"
+            >{{ c.institution_name ?? 'Bank' }}<small>{{ accountsLabel(c) }}</small></span
+          >
+          <span [class]="'pill ' + status(c)[1]">{{ status(c)[0] }}</span>
+        </div>
+        <p class="sub" style="font-size: 12px; margin: 4px 0 8px">
+          @if (c.last_synced_at) {
+            Last synced {{ dateTime(c.last_synced_at) }}
+          } @else {
+            Not synced yet
+          }
+          @if (c.last_error) {
+            · {{ c.last_error }}
+          }
+        </p>
+        @if (c.status !== 'disconnected') {
+          <div class="row">
+            @if (c.status === 'needs_reauth') {
+              <button
+                class="btn primary sm"
+                type="button"
+                [disabled]="busyId() === c.id"
+                (click)="reauth(c)"
+              >
+                Sign in again
+              </button>
+            } @else {
+              <button class="btn sm" type="button" [disabled]="busyId() === c.id" (click)="sync(c)">
+                {{ busyId() === c.id ? 'Syncing…' : 'Sync now' }}
+              </button>
+            }
+            <button
+              class="btn ghost sm"
+              type="button"
+              [disabled]="busyId() === c.id"
+              (click)="disconnect(c)"
+            >
+              Disconnect
+            </button>
+          </div>
+        }
+      </div>
+    } @empty {
+      @if (!connecting()) {
+        <p class="sub">
+          No banks connected.
+          @if (store.isDemo) {
+            In demo mode you can add a pretend connection to try the controls.
+          }
+        </p>
+      }
+    }
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Backups</h2></div>
+    @if (store.isDemo) {
+      <p class="sub" style="margin-bottom: 10px">
+        Demo data lives only in this browser. Clearing site data erases it, so download a copy if
+        you want to keep anything.
+      </p>
+    } @else if (lastBackup(); as b) {
+      <dl class="kv" style="margin-bottom: 10px">
+        <dt>Last automatic backup</dt>
+        <dd>
+          {{ dateTime(b.finished_at ?? b.started_at) }}
+          @if (backupAge(b) > config.backupStaleDays) {
+            <span class="pill warn">{{ backupAge(b) }} days ago</span>
+          }
+        </dd>
+        @if (b.size_bytes) {
+          <dt>Size</dt>
+          <dd>{{ sizeLabel(b.size_bytes) }}</dd>
+        }
+        @if (b.retain_until) {
+          <dt>Kept until</dt>
+          <dd>{{ longDate(b.retain_until) }}</dd>
+        }
+        <dt>Restore last tested</dt>
+        <dd>{{ b.restore_tested_at ? dateTime(b.restore_tested_at) : 'Never' }}</dd>
+      </dl>
+      @if (backups()[0]; as latest) {
+        @if (latest.status === 'failed') {
+          <div class="callout" style="margin-bottom: 10px; background: var(--expense-soft)">
+            The most recent backup on {{ dateTime(latest.started_at) }} failed. Check the backup
+            workflow in GitHub Actions.
+          </div>
+        }
+      }
+    } @else {
+      <p class="sub" style="margin-bottom: 10px">
+        @if (backupsError()) {
+          Backup history isn't readable yet. It appears once the backup job is set up.
+        } @else {
+          No automatic backups yet. A weekly database backup runs once the backup job is set up.
+        }
+      </p>
+    }
+    <div class="row" style="justify-content: space-between">
+      <span class="sub" style="font-size: 12px">
+        @if (lastExport(); as at) {
+          You last downloaded a copy {{ dateTime(at) }}.
+        } @else {
+          Download every record as one JSON file.
+        }
+      </span>
+      <button class="btn sm" type="button" [disabled]="exporting()" (click)="exportAll()">
+        {{ exporting() ? 'Preparing…' : 'Download a backup' }}
+      </button>
+    </div>
+    <p class="sub" style="font-size: 12px; margin-top: 8px">
+      Receipts and statements aren't in this file. Use "Download all (.zip)" on the Files page for
+      those.
+    </p>
+  </div>
+
+  <div class="panel" style="grid-column: 1/-1">
+    <div class="panel-h">
+      <h2>Rules</h2>
+      <button class="btn sm" type="button" (click)="editing.set('new')">New rule</button>
+    </div>
+    <p class="sub" style="margin-bottom: 10px">
+      Rules run first on every new transaction. A match sets the suggested category, and the
+      transaction still waits in Review for you to accept, unless the rule files it automatically.
+    </p>
+    @if (rules().length) {
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Then category</th>
+              <th class="hide-sm">Created</th>
+              <th class="amt">Used</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rules(); track r.id) {
+              <tr>
+                <td>
+                  {{ describe(r) }}
+                  @if (r.account_id) {
+                    · {{ accountName(r.account_id) }}
+                  }
+                  @if (r.auto_accept) {
+                    <span class="pill ok">Auto-file</span>
+                  }
+                </td>
+                <td>{{ store.categoryName(r.set_category_id) }}</td>
+                <td class="hide-sm num">{{ shortDate(r.created_at.slice(0, 10)) }}</td>
+                <td class="amt num">{{ r.times_applied }}</td>
+                <td class="amt">
+                  <button class="btn sm" type="button" (click)="editing.set(r)">Edit</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty">
+        No rules yet. Use "Make rule" on a transaction in Review, or add one here.
+      </div>
+    }
+  </div>
+  <div class="panel" style="grid-column: 1/-1">
+    <div class="panel-h"><h2>Categories</h2></div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>Schedule C line</th>
+            <th class="amt">Deductible</th>
+            <th class="amt hide-sm">Default business use</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of plCategories(); track c.id) {
+            <tr>
+              <td>{{ c.name }}</td>
+              <td class="num">{{ c.schedule_c_line }}</td>
+              <td class="amt num">{{ c.deductible_pct }}%</td>
+              <td class="amt num hide-sm">{{ c.default_business_use_pct }}%</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+@if (editing()) {
+  <app-rule-dialog [rule]="editRule()" (closed)="editing.set(null)" />
+}

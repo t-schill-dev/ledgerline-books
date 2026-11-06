@@ -1,0 +1,379 @@
+import { APP_CONFIG } from './app-config';
+import { normalize } from './categorize';
+import { Category, FileRecord, FilingStatus, TaxParameter, Transaction } from './models';
+
+/**
+ * Year-to-date totals, Schedule C lines and a federal tax estimate for a
+ * single-member LLC filing Schedule C on the cash basis. Estimates only:
+ * the dashboard and reports say so and point the owner to their CPA.
+ */
+
+/** year -> code -> filing status -> value */
+type ParamTable = Map<number, Map<string, Map<string, number | string>>>;
+
+/** Indexes tax_parameters rows (the database is the source of truth). */
+function index(rows: readonly TaxParameter[]): ParamTable {
+  const table: ParamTable = new Map();
+  for (const r of rows) {
+    const year = table.get(r.tax_year) ?? new Map();
+    const code = year.get(r.code) ?? new Map();
+    code.set(r.filing_status, r.value ?? r.value_text ?? '');
+    year.set(r.code, code);
+    table.set(r.tax_year, year);
+  }
+  return table;
+}
+
+export interface TaxParams {
+  year: number;
+  mileageRate: number;
+  seFactor: number;
+  ssRate: number;
+  medicareRate: number;
+  ssWageBase: number;
+  qbiRate: number;
+  qbiThreshold: number;
+  stdDeduction: number;
+  nec1099Threshold: number;
+  /** No SE tax below this much net SE earnings. */
+  seMinEarnings: number;
+  brackets: [number, number][];
+  dueDates: string[];
+}
+
+/** Parameters for a tax year, falling back to the latest year on file. */
+export function taxParams(
+  rows: readonly TaxParameter[],
+  year: number,
+  status: FilingStatus,
+): TaxParams {
+  const table = index(rows);
+  const years = [...table.keys()].sort((a, b) => a - b);
+  if (!years.length) throw new Error('No tax figures loaded from the tax_parameters table');
+  const y = years.includes(year) ? year : (years.filter((x) => x <= year).at(-1) ?? years[0]);
+  const t = table.get(y)!;
+  // Married filing separately has no rows of its own; its brackets match single
+  // except at the very top, which is close enough for an estimate.
+  const fs = status === 'mfs' ? 'single' : status;
+  const v = (code: string): number => {
+    const row = t.get(code);
+    return Number(row?.get(fs) ?? row?.get('all') ?? row?.get('single') ?? 0);
+  };
+  // BRACKET_22_TOP is the top of the 22% bracket; the rate comes from the code.
+  const brackets = [...t.keys()]
+    .map((code) => code.match(/^BRACKET_(\d+)_TOP$/))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => [v(m[0]), Number(m[1]) / 100] as [number, number])
+    .sort((a, b) => a[1] - b[1]);
+  return {
+    year: y,
+    mileageRate: v('MILEAGE_RATE'),
+    seFactor: v('SE_EARNINGS_FACTOR'),
+    ssRate: v('SE_SS_RATE'),
+    medicareRate: v('SE_MEDICARE_RATE'),
+    ssWageBase: v('SS_WAGE_BASE'),
+    qbiRate: v('QBI_RATE'),
+    qbiThreshold: v('QBI_THRESHOLD'),
+    stdDeduction: v('STD_DEDUCTION'),
+    nec1099Threshold: v('FORM_1099_NEC_THRESHOLD'),
+    seMinEarnings: v('SE_MIN_EARNINGS'),
+    brackets: [...brackets, [Infinity, v('BRACKET_TOP_RATE')]],
+    dueDates: [1, 2, 3, 4].map((q) => String(t.get(`EST_TAX_DUE_Q${q}`)?.get('all') ?? '')),
+  };
+}
+
+export interface YearTotals {
+  income: number;
+  expenses: number;
+  /** Expenses after the meals limit and business-use percentages. */
+  deductible: number;
+  profit: number;
+  estimatedPaid: number;
+  deposits: number;
+  byMonth: { income: number; expenses: number }[];
+  byCategory: { category: Category; amount: number; deductible: number }[];
+  /** Waiting in Review, so not counted yet. */
+  pending: number;
+}
+
+const PL_INCOME = new Set(['income']);
+const PL_EXPENSE = new Set(['expense', 'cogs']);
+
+export function deductibleAmount(
+  t: Pick<Transaction, 'amount' | 'business_use_pct'>,
+  c: Category,
+): number {
+  return (-t.amount * c.deductible_pct * t.business_use_pct) / 10000;
+}
+
+/** Totals for reviewed, categorized transactions dated in `year` (up to `through`, if given). */
+export function yearTotals(
+  ledger: Transaction[],
+  categories: Category[],
+  year: number,
+  through?: string,
+): YearTotals {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const out: YearTotals = {
+    income: 0,
+    expenses: 0,
+    deductible: 0,
+    profit: 0,
+    estimatedPaid: 0,
+    deposits: 0,
+    byMonth: Array.from({ length: 12 }, () => ({ income: 0, expenses: 0 })),
+    byCategory: [],
+    pending: 0,
+  };
+  const cats = new Map<string, { category: Category; amount: number; deductible: number }>();
+  for (const t of ledger) {
+    if (!t.txn_date.startsWith(String(year)) || (through && t.txn_date > through)) continue;
+    if (t.review_status !== 'reviewed') {
+      out.pending++;
+      continue;
+    }
+    const c = byId.get(t.category_id ?? '');
+    if (!c) continue;
+    const m = Number(t.txn_date.slice(5, 7)) - 1;
+    if (c.code === 'estimated_tax') out.estimatedPaid += -t.amount;
+    // Schedule B interest is not business income on Schedule C.
+    if (PL_INCOME.has(c.kind) && c.code !== 'interest_income') {
+      out.income += t.amount;
+      out.byMonth[m].income += t.amount;
+      if (t.amount > 0) out.deposits++;
+    } else if (PL_EXPENSE.has(c.kind)) {
+      const d = deductibleAmount(t, c);
+      out.expenses += -t.amount;
+      out.deductible += d;
+      out.byMonth[m].expenses += -t.amount;
+      const row = cats.get(c.id) ?? { category: c, amount: 0, deductible: 0 };
+      row.amount += -t.amount;
+      row.deductible += d;
+      cats.set(c.id, row);
+    }
+  }
+  out.profit = out.income - out.deductible;
+  out.byCategory = [...cats.values()].sort((a, b) => b.amount - a.amount);
+  return out;
+}
+
+export interface TaxEstimate {
+  /** Profit projected to the full year from the part of the year so far. */
+  projectedProfit: number;
+  seTax: number;
+  qbiDeduction: number;
+  taxableIncome: number;
+  incomeTax: number;
+  marginalRate: number;
+  federalTotal: number;
+  stateTax: number;
+  paid: number;
+  remaining: number;
+  /** Next estimated-payment due date and a suggested amount for it. */
+  nextDue: { quarter: number; date: string; amount: number } | null;
+  /** What this year's recorded deductions save in tax. */
+  savedSe: number;
+  savedIncome: number;
+  qbiLimited: boolean;
+}
+
+export function incomeTax(taxable: number, brackets: [number, number][]): number {
+  let tax = 0;
+  let prev = 0;
+  for (const [top, rate] of brackets) {
+    if (taxable > prev) tax += (Math.min(taxable, top) - prev) * rate;
+    prev = top;
+  }
+  return tax;
+}
+
+export function marginalRate(taxable: number, brackets: [number, number][]): number {
+  return (brackets.find(([top]) => taxable <= top) ?? brackets.at(-1))?.[1] ?? 0;
+}
+
+function seTax(profit: number, p: TaxParams): number {
+  const base = Math.max(0, profit) * p.seFactor;
+  if (base < p.seMinEarnings) return 0;
+  return Math.min(base, p.ssWageBase) * p.ssRate + base * p.medicareRate;
+}
+
+/**
+ * Federal estimate: SE tax, half-SE adjustment, standard deduction, QBI at 20%
+ * (dropped above the threshold, since consulting and training are specified
+ * service businesses), then the brackets. State is a flat rate on profit.
+ */
+export function estimateTax(
+  totals: YearTotals,
+  opts: {
+    params: TaxParams;
+    asOf: string;
+    otherIncome: number;
+    stateRate: number;
+  },
+): TaxEstimate {
+  const p = opts.params;
+  const start = Date.parse(`${p.year}-01-01`);
+  const end = Date.parse(`${p.year + 1}-01-01`);
+  // Count the as-of day itself, so Dec 31 means the full year.
+  const now = Math.min(Math.max(Date.parse(opts.asOf) + 864e5, start + 864e5), end);
+  const frac = (now - start) / (end - start);
+  const proj = totals.profit / frac;
+
+  const se = seTax(proj, p);
+  const agi = proj - se / 2 + opts.otherIncome;
+  const preQbi = Math.max(0, agi - p.stdDeduction);
+  const qbiLimited = preQbi > p.qbiThreshold;
+  const qbi = qbiLimited
+    ? 0
+    : Math.max(0, Math.min(p.qbiRate * (proj - se / 2), p.qbiRate * preQbi));
+  const taxable = Math.max(0, preQbi - qbi);
+  const it = incomeTax(taxable, p.brackets);
+  const m = marginalRate(taxable, p.brackets);
+  const federal = se + it;
+  const state = Math.max(0, proj) * opts.stateRate;
+  const remaining = Math.max(0, federal - totals.estimatedPaid);
+
+  const asOf = opts.asOf;
+  const upcoming = p.dueDates
+    .map((date, i) => ({ quarter: i + 1, date }))
+    .filter((d) => d.date && d.date >= asOf);
+  const nextDue = upcoming.length ? { ...upcoming[0], amount: remaining / upcoming.length } : null;
+
+  const D = totals.deductible;
+  const savedSe =
+    proj * p.seFactor >= p.seMinEarnings ? D * p.seFactor * (p.ssRate + p.medicareRate) : 0;
+  const savedIncome = Math.max(0, (D - savedSe / 2) * (qbiLimited ? 1 : 1 - p.qbiRate) * m);
+
+  return {
+    projectedProfit: proj,
+    seTax: se,
+    qbiDeduction: qbi,
+    taxableIncome: taxable,
+    incomeTax: it,
+    marginalRate: m,
+    federalTotal: federal,
+    stateTax: state,
+    paid: totals.estimatedPaid,
+    remaining,
+    nextDue,
+    savedSe,
+    savedIncome,
+    qbiLimited,
+  };
+}
+
+export interface ScheduleCLine {
+  line: string;
+  label: string;
+  amount: number;
+}
+
+const LINE_LABEL: Record<string, string> = {
+  '1': 'Gross receipts or sales',
+  '2': 'Returns and allowances',
+  '4': 'Cost of goods sold',
+  '6': 'Other income',
+};
+const LINE_ORDER = (l: string) => {
+  const m = l.match(/^(\d+)([a-z]?)$/);
+  return m ? Number(m[1]) * 10 + (m[2] ? m[2].charCodeAt(0) - 96 : 0) : 9999;
+};
+
+/** Schedule C lines from the year's totals. Entertainment and non-P&L categories are left out. */
+export function scheduleC(
+  ledger: Transaction[],
+  categories: Category[],
+  year: number,
+): { lines: ScheduleCLine[]; totalExpenses: number; grossIncome: number; netProfit: number } {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const lines = new Map<string, { names: Set<string>; amount: number }>();
+  const add = (line: string, name: string, amount: number) => {
+    const row = lines.get(line) ?? { names: new Set<string>(), amount: 0 };
+    row.names.add(name);
+    row.amount += amount;
+    lines.set(line, row);
+  };
+  for (const t of ledger) {
+    if (!t.txn_date.startsWith(String(year)) || t.review_status !== 'reviewed') continue;
+    const c = byId.get(t.category_id ?? '');
+    if (!c || !c.schedule_c_line || !/^\d+[a-z]?$/.test(c.schedule_c_line)) continue;
+    if (c.kind === 'income')
+      add(c.schedule_c_line, c.name, c.code === 'refunds' ? -t.amount : t.amount);
+    else if (PL_EXPENSE.has(c.kind)) add(c.schedule_c_line, c.name, deductibleAmount(t, c));
+  }
+  const get = (l: string) => lines.get(l)?.amount ?? 0;
+  const grossIncome = get('1') - get('2') - get('4') + get('6');
+  // Lines 8 to 27 add up to line 28; business use of home (line 30) comes after.
+  const expenseLines = [...lines.keys()].filter((l) => LINE_ORDER(l) >= 80 && LINE_ORDER(l) < 280);
+  const totalExpenses = expenseLines.reduce((s, l) => s + get(l), 0);
+  const homeOffice = get('30');
+  const out: ScheduleCLine[] = [...lines.entries()]
+    .sort(([a], [b]) => LINE_ORDER(a) - LINE_ORDER(b))
+    .map(([line, r]) => ({
+      line,
+      label: LINE_LABEL[line] ?? [...r.names].join(', '),
+      amount: r.amount,
+    }));
+  return {
+    lines: out,
+    totalExpenses,
+    grossIncome,
+    netProfit: grossIncome - totalExpenses - homeOffice,
+  };
+}
+
+export interface Vendor1099 {
+  payee: string;
+  paid: number;
+  needsForm: boolean;
+  w9OnFile: boolean;
+}
+
+/** Contractors and professionals paid this year, flagged at the 1099-NEC threshold. */
+export function vendors1099(
+  ledger: Transaction[],
+  categories: Category[],
+  files: FileRecord[],
+  year: number,
+  threshold: number,
+): Vendor1099[] {
+  const codes = new Set<string>(APP_CONFIG.nec1099CategoryCodes);
+  const ids = new Set(categories.filter((c) => c.code && codes.has(c.code)).map((c) => c.id));
+  const paid = new Map<string, { name: string; amount: number }>();
+  for (const t of ledger) {
+    if (!t.txn_date.startsWith(String(year)) || t.review_status !== 'reviewed') continue;
+    if (!ids.has(t.category_id ?? '') || t.amount >= 0) continue;
+    const name = t.payee_name || t.description_raw || 'Unknown';
+    const key = normalize(name);
+    const row = paid.get(key) ?? { name, amount: 0 };
+    row.amount += -t.amount;
+    paid.set(key, row);
+  }
+  const w9s = new Set(files.filter((f) => f.kind === 'w9').map((f) => normalize(f.vendor_name)));
+  return [...paid.entries()]
+    .map(([key, r]) => ({
+      payee: r.name,
+      paid: r.amount,
+      needsForm: r.amount >= threshold,
+      w9OnFile: w9s.has(key),
+    }))
+    .sort((a, b) => b.paid - a.paid);
+}
+
+/**
+ * 1099-NEC deadline. Uses FORM_1099_NEC_DUE from the tax parameters when the year is
+ * on file; otherwise January 31, moved to the next weekday when it falls on a weekend.
+ */
+export function necDueDate(rows: readonly TaxParameter[], taxYear: number): string {
+  const onFile = String(
+    rows.find(
+      (r) => r.tax_year === taxYear && r.code === 'FORM_1099_NEC_DUE' && r.filing_status === 'all',
+    )?.value_text ?? '',
+  );
+  if (onFile) return onFile;
+  const d = new Date(Date.UTC(taxYear + 1, 0, 31));
+  const dow = d.getUTCDay();
+  if (dow === 6) d.setUTCDate(d.getUTCDate() + 2);
+  if (dow === 0) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}

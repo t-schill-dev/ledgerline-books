@@ -1,0 +1,532 @@
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { AuthUser, BACKEND } from './backend';
+import { suggest } from './categorize';
+import { cents } from './format';
+import {
+  Account,
+  BankConnection,
+  Business,
+  CategorizationRule,
+  Category,
+  FileRecord,
+  MileageLog,
+  TaxParameter,
+  FilingStatus,
+  ImportBatch,
+  Profile,
+  Transaction,
+  TransactionFile,
+} from './models';
+import { categoryForFolder, retainUntil, sha256 } from './filing';
+
+/**
+ * App-wide state for the signed-in owner's books. Pages read the signals;
+ * every write goes through the backend first and then updates the signal.
+ */
+@Injectable({ providedIn: 'root' })
+export class BooksStore {
+  readonly backend = inject(BACKEND);
+
+  readonly user = signal<AuthUser | null>(null);
+  readonly loaded = signal(false);
+  readonly error = signal<string | null>(null);
+
+  readonly profile = signal<Profile | null>(null);
+  readonly business = signal<Business | null>(null);
+  readonly accounts = signal<Account[]>([]);
+  readonly categories = signal<Category[]>([]);
+  readonly transactions = signal<Transaction[]>([]);
+  readonly rules = signal<CategorizationRule[]>([]);
+  readonly files = signal<FileRecord[]>([]);
+  readonly fileLinks = signal<TransactionFile[]>([]);
+  readonly trips = signal<MileageLog[]>([]);
+  readonly connections = signal<BankConnection[]>([]);
+  /** Tax figures from the tax_parameters table. */
+  readonly taxParameters = signal<TaxParameter[]>([]);
+
+  readonly isDemo = this.backend.mode === 'demo';
+  readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
+  /** Transactions that are not deleted, newest first. */
+  readonly ledger = computed(() =>
+    this.transactions()
+      .filter((t) => !t.deleted_at)
+      .sort(
+        (a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at),
+      ),
+  );
+  readonly reviewQueue = computed(() =>
+    this.ledger().filter((t) => t.review_status === 'needs_review'),
+  );
+  readonly categoryByCode = computed(
+    () =>
+      new Map(
+        this.categories()
+          .filter((c) => c.code)
+          .map((c) => [c.code!, c]),
+      ),
+  );
+  readonly categoryById = computed(() => new Map(this.categories().map((c) => [c.id, c])));
+  readonly activeCategories = computed(() =>
+    this.categories()
+      .filter((c) => c.is_active)
+      .sort(
+        (a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999) || a.name.localeCompare(b.name),
+      ),
+  );
+
+  private loading: Promise<void> | null = null;
+
+  /** Loads the session and, if signed in, the business data. Safe to call repeatedly. */
+  init(): Promise<void> {
+    return (this.loading ??= this.load());
+  }
+
+  async reload(): Promise<void> {
+    this.loading = null;
+    return this.init();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const user = await this.backend.currentUser();
+      this.user.set(user);
+      if (!user) return;
+      const [profiles, businesses, categories, taxParameters] = await Promise.all([
+        this.backend.select('profiles', { id: user.id }),
+        this.backend.select('businesses', { owner_id: user.id }),
+        this.backend.select('categories'),
+        this.backend.select('tax_parameters'),
+      ]);
+      if (!taxParameters.length) throw new Error('Tax figures are missing from the database');
+      this.taxParameters.set(taxParameters);
+      this.profile.set(profiles[0] ?? null);
+      const business = businesses[0] ?? null;
+      this.business.set(business);
+      this.categories.set(categories);
+      if (business) await this.loadBusinessData(business.id);
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.loaded.set(true);
+    }
+  }
+
+  /** Loads the tables that belong to one business. Feature areas add their tables here. */
+  protected async loadBusinessData(businessId: string): Promise<void> {
+    const [accounts, transactions, rules, files, fileLinks, trips, connections] = await Promise.all(
+      [
+        this.backend.select('accounts', { business_id: businessId }),
+        this.backend.select('transactions', { business_id: businessId }),
+        this.backend.select('categorization_rules', { business_id: businessId }),
+        this.backend.select('files', { business_id: businessId }),
+        this.backend.select('transaction_files'),
+        this.backend.select('mileage_logs', { business_id: businessId }),
+        this.backend.select('bank_connections', { business_id: businessId }),
+      ],
+    );
+    this.trips.set(trips);
+    this.connections.set(connections);
+    this.accounts.set(accounts);
+    this.transactions.set(transactions);
+    this.rules.set(rules);
+    this.files.set(files);
+    const ids = new Set(files.map((f) => f.id));
+    this.fileLinks.set(fileLinks.filter((l) => ids.has(l.file_id)));
+  }
+
+  async signIn(email: string, password: string): Promise<void> {
+    await this.backend.signIn(email, password);
+    await this.reload();
+  }
+
+  async signOut(): Promise<void> {
+    await this.backend.signOut();
+    this.user.set(null);
+    this.business.set(null);
+    this.accounts.set([]);
+    this.transactions.set([]);
+    this.rules.set([]);
+    this.files.set([]);
+    this.fileLinks.set([]);
+    this.trips.set([]);
+    this.connections.set([]);
+    this.loading = null;
+  }
+
+  /** Creates or updates the owner profile and business from the setup wizard. */
+  async saveBusinessProfile(input: {
+    legal_name: string;
+    entity_type: Business['entity_type'];
+    tax_form: Business['tax_form'];
+    accounting_method: Business['accounting_method'];
+    full_name: string;
+    filing_status: FilingStatus;
+    state: string | null;
+  }): Promise<void> {
+    const user = this.user();
+    if (!user) throw new Error('Not signed in');
+    const profilePatch = {
+      full_name: input.full_name,
+      filing_status: input.filing_status,
+      state: input.state,
+    };
+    const profile = this.profile()
+      ? await this.backend.update('profiles', user.id, profilePatch)
+      : (await this.backend.insert('profiles', [{ id: user.id, ...profilePatch }]))[0];
+    this.profile.set(profile);
+
+    const businessPatch = {
+      legal_name: input.legal_name,
+      entity_type: input.entity_type,
+      tax_form: input.tax_form,
+      accounting_method: input.accounting_method,
+    };
+    const current = this.business();
+    const business = current
+      ? await this.backend.update('businesses', current.id, businessPatch)
+      : (await this.backend.insert('businesses', [{ owner_id: user.id, ...businessPatch }]))[0];
+    this.business.set(business);
+  }
+
+  async completeSetup(): Promise<void> {
+    const b = this.requireBusiness();
+    this.business.set(
+      await this.backend.update('businesses', b.id, {
+        setup_completed_at: new Date().toISOString(),
+      }),
+    );
+  }
+
+  async addAccount(input: Partial<Account>): Promise<Account> {
+    const b = this.requireBusiness();
+    const [a] = await this.backend.insert('accounts', [{ ...input, business_id: b.id }]);
+    this.accounts.update((list) => [...list, a]);
+    return a;
+  }
+
+  async updateAccount(id: string, patch: Partial<Account>): Promise<Account> {
+    const a = await this.backend.update('accounts', id, patch);
+    this.accounts.update((list) => list.map((x) => (x.id === id ? a : x)));
+    return a;
+  }
+
+  /** Current balance: opening balance plus every transaction on the account. */
+  balance(accountId: string): number {
+    const a = this.accounts().find((x) => x.id === accountId);
+    if (!a) return 0;
+    return cents(
+      this.ledger()
+        .filter((t) => t.account_id === accountId)
+        .reduce((sum, t) => sum + t.amount, a.opening_balance),
+    );
+  }
+
+  // ------------------------------------------------------------ transactions
+
+  /**
+   * Adds transactions after running rules and past matches on each one.
+   * Rows a rule marks as auto-accept are filed as reviewed; the rest wait in Review.
+   */
+  async addTransactions(rows: Partial<Transaction>[]): Promise<Transaction[]> {
+    const b = this.requireBusiness();
+    const history = this.ledger();
+    const prepared = rows.map((r) => {
+      const base = { business_id: b.id, review_status: 'needs_review' as const, ...r };
+      if (base.category_id) return base;
+      const s = suggest(
+        {
+          account_id: base.account_id!,
+          amount: base.amount!,
+          description_raw: base.description_raw ?? null,
+          payee_name: base.payee_name ?? null,
+        },
+        this.rules(),
+        history,
+      );
+      if (!s) return base;
+      return {
+        ...base,
+        suggested_category_id: s.category_id,
+        suggestion_source: s.source,
+        ai_reason: s.reason,
+        rule_id: s.rule_id,
+        ...(s.business_use_pct != null ? { business_use_pct: s.business_use_pct } : {}),
+        ...(s.auto_accept
+          ? { category_id: s.category_id, review_status: 'reviewed' as const }
+          : {}),
+      };
+    });
+    const created = await this.backend.insert('transactions', prepared);
+    this.transactions.update((list) => [...list, ...created]);
+    await this.countRuleUse(created);
+    return created;
+  }
+
+  async updateTransaction(id: string, patch: Partial<Transaction>): Promise<Transaction> {
+    const t = await this.backend.update('transactions', id, patch);
+    this.transactions.update((list) => list.map((x) => (x.id === id ? t : x)));
+    return t;
+  }
+
+  /** Files a waiting transaction under the chosen (or suggested) category. */
+  accept(t: Transaction, categoryId?: string | null): Promise<Transaction> {
+    const category_id =
+      categoryId ||
+      t.category_id ||
+      t.suggested_category_id ||
+      this.categoryByCode().get('uncategorized')!.id;
+    const cat = this.categoryById().get(category_id);
+    const patch: Partial<Transaction> = { category_id, review_status: 'reviewed' };
+    if (cat && t.business_use_pct === 100 && cat.default_business_use_pct !== 100)
+      patch.business_use_pct = cat.default_business_use_pct;
+    return this.updateTransaction(t.id, patch);
+  }
+
+  /** Transactions are kept for the retention period, so "delete" only hides them. */
+  deleteTransaction(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { deleted_at: new Date().toISOString() });
+  }
+
+  /** Column map saved by the last import into this account, so the next one skips mapping. */
+  async lastColumnMap(accountId: string): Promise<Record<string, unknown> | null> {
+    const batches = await this.backend.select('import_batches', { account_id: accountId });
+    return batches.sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.column_map ?? null;
+  }
+
+  async recordImport(batch: Partial<ImportBatch>): Promise<ImportBatch> {
+    const b = this.requireBusiness();
+    const [created] = await this.backend.insert('import_batches', [
+      { ...batch, business_id: b.id },
+    ]);
+    return created;
+  }
+
+  updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
+    return this.backend.update('import_batches', id, patch);
+  }
+
+  // ------------------------------------------------------------ files
+
+  /** The stored file with the same contents, if this exact file was filed before. */
+  async findDuplicate(blob: Blob): Promise<{ hash: string; existing: FileRecord | null }> {
+    const hash = await sha256(blob);
+    return { hash, existing: this.files().find((f) => f.sha256 === hash) ?? null };
+  }
+
+  /**
+   * Stores a file in its folder and links it to a transaction when given.
+   * The storage path never changes; renames and moves only touch the row.
+   */
+  async saveFile(
+    blob: Blob,
+    meta: {
+      file_name: string;
+      original_name: string;
+      folder_path: string;
+      kind: FileRecord['kind'];
+      vendor_name: string | null;
+      amount: number | null;
+      doc_date: string | null;
+      transaction_id?: string | null;
+      hash?: string;
+    },
+  ): Promise<FileRecord> {
+    const b = this.requireBusiness();
+    const hash = meta.hash ?? (await sha256(blob));
+    const path = `${b.id}/${crypto.randomUUID()}/${meta.file_name.replace(/[^\w.-]+/g, '_')}`;
+    await this.backend.uploadFile(path, blob);
+    const now = new Date().toISOString();
+    const [file] = await this.backend.insert('files', [
+      {
+        business_id: b.id,
+        storage_path: path,
+        file_name: meta.file_name,
+        original_name: meta.original_name,
+        folder_path: meta.folder_path,
+        status: 'filed',
+        mime_type: blob.type || null,
+        size_bytes: blob.size,
+        sha256: hash,
+        kind: meta.kind,
+        category_id: categoryForFolder(meta.folder_path, this.categories()),
+        vendor_name: meta.vendor_name,
+        amount: meta.amount,
+        doc_date: meta.doc_date,
+        filed_by: 'user',
+        filed_at: now,
+        retain_until: retainUntil(meta.doc_date ?? now.slice(0, 10)),
+      },
+    ]);
+    this.files.update((list) => [...list, file]);
+    if (meta.transaction_id) await this.linkFile(meta.transaction_id, file.id);
+    return file;
+  }
+
+  async updateFile(id: string, patch: Partial<FileRecord>): Promise<FileRecord> {
+    if (patch.folder_path)
+      patch = { ...patch, category_id: categoryForFolder(patch.folder_path, this.categories()) };
+    const f = await this.backend.update('files', id, patch);
+    this.files.update((list) => list.map((x) => (x.id === id ? f : x)));
+    return f;
+  }
+
+  /** Removes a file uploaded by mistake, with its links and stored contents. */
+  async deleteFile(f: FileRecord): Promise<void> {
+    await this.backend.remove('transaction_files', { file_id: f.id });
+    await this.backend.remove('files', { id: f.id });
+    await this.backend.removeFile(f.storage_path).catch(() => undefined);
+    this.fileLinks.update((l) => l.filter((x) => x.file_id !== f.id));
+    this.files.update((list) => list.filter((x) => x.id !== f.id));
+  }
+
+  async linkFile(transactionId: string, fileId: string): Promise<void> {
+    if (this.fileLinks().some((l) => l.transaction_id === transactionId && l.file_id === fileId))
+      return;
+    const [link] = await this.backend.insert('transaction_files', [
+      { transaction_id: transactionId, file_id: fileId, match_method: 'manual' },
+    ]);
+    this.fileLinks.update((l) => [...l, link]);
+  }
+
+  async unlinkFile(transactionId: string, fileId: string): Promise<void> {
+    await this.backend.remove('transaction_files', {
+      transaction_id: transactionId,
+      file_id: fileId,
+    });
+    this.fileLinks.update((l) =>
+      l.filter((x) => !(x.transaction_id === transactionId && x.file_id === fileId)),
+    );
+  }
+
+  filesFor(transactionId: string): FileRecord[] {
+    const ids = new Set(
+      this.fileLinks()
+        .filter((l) => l.transaction_id === transactionId)
+        .map((l) => l.file_id),
+    );
+    return this.files().filter((f) => ids.has(f.id));
+  }
+
+  transactionFor(fileId: string): Transaction | undefined {
+    const link = this.fileLinks().find((l) => l.file_id === fileId);
+    return link ? this.transactions().find((t) => t.id === link.transaction_id) : undefined;
+  }
+
+  // ------------------------------------------------------------ mileage
+
+  async addTrip(input: Partial<MileageLog>): Promise<MileageLog> {
+    const b = this.requireBusiness();
+    const [trip] = await this.backend.insert('mileage_logs', [{ ...input, business_id: b.id }]);
+    this.trips.update((l) => [...l, trip]);
+    return trip;
+  }
+
+  async deleteTrip(id: string): Promise<void> {
+    await this.backend.remove('mileage_logs', { id });
+    this.trips.update((l) => l.filter((t) => t.id !== id));
+  }
+
+  async updateProfile(patch: Partial<Profile>): Promise<void> {
+    const user = this.user();
+    if (!user || !this.profile()) return;
+    this.profile.set(await this.backend.update('profiles', user.id, patch));
+  }
+
+  async updateBusiness(patch: Partial<Business>): Promise<void> {
+    const b = this.requireBusiness();
+    this.business.set(await this.backend.update('businesses', b.id, patch));
+  }
+
+  // ------------------------------------------------------------ bank connections
+
+  async addConnection(input: Partial<BankConnection>): Promise<BankConnection> {
+    const b = this.requireBusiness();
+    const [c] = await this.backend.insert('bank_connections', [{ ...input, business_id: b.id }]);
+    this.connections.update((l) => [...l, c]);
+    return c;
+  }
+
+  async updateConnection(id: string, patch: Partial<BankConnection>): Promise<BankConnection> {
+    const c = await this.backend.update('bank_connections', id, patch);
+    this.connections.update((l) => l.map((x) => (x.id === id ? c : x)));
+    return c;
+  }
+
+  /** Accounts fed by a connection. */
+  accountsFor(connectionId: string): Account[] {
+    return this.accounts().filter((a) => a.bank_connection_id === connectionId);
+  }
+
+  // ------------------------------------------------------------ rules
+
+  /**
+   * Saves a rule and re-suggests every transaction still waiting in Review.
+   * Waiting transactions are never accepted here; the owner still confirms each one.
+   */
+  async saveRule(
+    input: Partial<CategorizationRule>,
+    id?: string,
+  ): Promise<{ rule: CategorizationRule; updated: number }> {
+    const b = this.requireBusiness();
+    const rule = id
+      ? await this.backend.update('categorization_rules', id, input)
+      : (await this.backend.insert('categorization_rules', [{ ...input, business_id: b.id }]))[0];
+    this.rules.update((list) => (id ? list.map((r) => (r.id === id ? rule : r)) : [...list, rule]));
+    const updated = await this.resuggestQueue();
+    return { rule, updated };
+  }
+
+  async deleteRule(id: string): Promise<void> {
+    await this.backend.remove('categorization_rules', { id });
+    this.rules.update((list) => list.filter((r) => r.id !== id));
+    await this.resuggestQueue();
+  }
+
+  /** Recomputes suggestions for waiting transactions; returns how many changed. */
+  private async resuggestQueue(): Promise<number> {
+    const history = this.ledger().filter((t) => t.review_status === 'reviewed');
+    let changed = 0;
+    for (const t of this.reviewQueue()) {
+      const s = suggest(t, this.rules(), history);
+      const next = {
+        suggested_category_id: s?.category_id ?? null,
+        suggestion_source: s?.source ?? null,
+        ai_reason: s?.reason ?? null,
+        rule_id: s?.rule_id ?? null,
+      };
+      if (next.suggested_category_id === t.suggested_category_id && next.rule_id === t.rule_id)
+        continue;
+      await this.updateTransaction(t.id, next);
+      changed++;
+    }
+    return changed;
+  }
+
+  private async countRuleUse(created: Transaction[]): Promise<void> {
+    const counts = new Map<string, number>();
+    created.forEach((t) => t.rule_id && counts.set(t.rule_id, (counts.get(t.rule_id) ?? 0) + 1));
+    for (const [id, n] of counts) {
+      const r = this.rules().find((x) => x.id === id);
+      if (!r) continue;
+      const u = await this.backend.update('categorization_rules', id, {
+        times_applied: r.times_applied + n,
+      });
+      this.rules.update((list) => list.map((x) => (x.id === id ? u : x)));
+    }
+  }
+
+  requireBusiness(): Business {
+    const b = this.business();
+    if (!b) throw new Error('Finish setup first');
+    return b;
+  }
+
+  categoryName(id: string | null): string {
+    return (id && this.categoryById().get(id)?.name) || 'Uncategorized';
+  }
+
+  accountLabel(id: string): string {
+    const a = this.accounts().find((x) => x.id === id);
+    return a ? a.name + (a.mask_last4 ? ' ••' + a.mask_last4 : '') : 'Unknown account';
+  }
+}

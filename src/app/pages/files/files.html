@@ -1,0 +1,284 @@
+<app-page-head
+  title="Files"
+  sub="Receipts, invoices and statements, filed into folders that match your categories."
+>
+  <button class="btn" type="button" [disabled]="zipping()" (click)="downloadZip()">
+    {{
+      zipping() ? 'Preparing…' : parts().length ? 'Download folder (.zip)' : 'Download all (.zip)'
+    }}
+  </button>
+</app-page-head>
+
+<div class="row" style="justify-content: space-between">
+  <nav class="crumbs" aria-label="Folder">
+    <button class="btn ghost sm" type="button" (click)="go('')">All files</button>
+    @for (c of crumbs(); track c.path) {
+      <span>/</span>
+      <button class="btn ghost sm" type="button" (click)="go(c.path)">{{ c.name }}</button>
+    }
+  </nav>
+  <input
+    type="search"
+    class="search-in"
+    placeholder="Search files"
+    aria-label="Search files"
+    [ngModel]="q()"
+    (ngModelChange)="q.set($event)"
+  />
+</div>
+
+<div
+  class="drop"
+  [class.over]="dragging()"
+  (dragover)="$event.preventDefault(); dragging.set(true)"
+  (dragleave)="dragging.set(false)"
+  (drop)="onDrop($event)"
+>
+  <b>Drop receipts, invoices, statements or whole folders here</b>
+  <span class="sub"
+    >Each file gets a clear name (date_vendor_amount) and a proposed folder. You confirm before
+    anything is stored.</span
+  >
+  <div class="row" style="justify-content: center">
+    <label class="btn primary"
+      >Upload files<input type="file" multiple hidden (change)="onPick($event)"
+    /></label>
+    <label class="btn"
+      >Upload a folder<input type="file" webkitdirectory multiple hidden (change)="onPick($event)"
+    /></label>
+    @if (store.isDemo) {
+      <button class="btn ghost" type="button" (click)="useSamples()">Try sample files</button>
+    }
+  </div>
+</div>
+
+@if (inbox().length || reading()) {
+  <div class="panel">
+    <div class="panel-h">
+      <h2>
+        Ready to file
+        @if (reading()) {
+          <span class="sub" style="font-weight: 400"> · reading {{ reading() }}…</span>
+        }
+      </h2>
+      <div class="row">
+        @if (dupCount()) {
+          <button class="btn ghost sm" type="button" (click)="clearDuplicates()">
+            Clear {{ dupCount() }} already filed
+          </button>
+        }
+        <button class="btn primary sm" type="button" [disabled]="!readyCount()" (click)="fileAll()">
+          File {{ readyCount() }} ready
+        </button>
+      </div>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Uploaded</th>
+            <th>New name</th>
+            <th>Folder</th>
+            <th class="hide-sm">Matched transaction</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of inbox(); track p.key) {
+            <tr>
+              <td class="desc" style="max-width: 200px; overflow-wrap: anywhere">
+                {{ p.file.name }}
+                @if (p.rel && p.rel !== p.file.name) {
+                  <small>{{ p.rel }}</small>
+                }
+                <small>{{ size(p.file.size) }}</small>
+              </td>
+              <td>
+                <input
+                  class="name-in"
+                  aria-label="New file name"
+                  [ngModel]="p.name"
+                  (ngModelChange)="setPending(p.key, { name: $event })"
+                />
+                <span class="src-tag">{{ p.guess.note }}</span>
+              </td>
+              <td>
+                @if (p.duplicateOf; as d) {
+                  <span class="pill neutral">Already filed</span>
+                  <span class="src-tag">as {{ d.file_name }}</span>
+                } @else {
+                  <select
+                    aria-label="Folder"
+                    [ngModel]="p.folder"
+                    (ngModelChange)="setPending(p.key, { folder: $event })"
+                  >
+                    @for (o of folderChoices(); track o) {
+                      <option [value]="o">{{ o.split('/').join(' / ') }}</option>
+                    }
+                  </select>
+                  @if (p.folder === 'Expenses/Needs a folder') {
+                    <span class="src-tag"><b style="color: var(--warn)">Pick a folder</b></span>
+                  }
+                }
+              </td>
+              <td class="hide-sm">
+                @if (p.guess.transactionId && linkedTxnFor(p.guess.transactionId); as t) {
+                  {{ t.payee_name }} · {{ shortDate(t.txn_date) }} ·
+                  <span class="num">{{ money(t.amount) }}</span>
+                } @else {
+                  <span style="color: var(--faint)">None found</span>
+                }
+              </td>
+              <td class="amt" style="white-space: nowrap">
+                @if (!p.duplicateOf) {
+                  <button
+                    class="btn sm"
+                    type="button"
+                    [class.primary]="isReady(p)"
+                    [disabled]="!isReady(p) || p.saving"
+                    (click)="file(p)"
+                  >
+                    File
+                  </button>
+                }
+                <button
+                  class="btn ghost sm"
+                  type="button"
+                  [attr.aria-label]="'Remove ' + p.file.name"
+                  (click)="drop(p.key)"
+                >
+                  ✕
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+}
+
+@if (q().trim()) {
+  <div class="panel">
+    <div class="panel-h">
+      <h2>
+        {{ hits().length }} {{ hits().length === 1 ? 'file matches' : 'files match' }} "{{ q() }}"
+      </h2>
+    </div>
+    <ng-container *ngTemplateOutlet="table; context: { $implicit: hits(), showFolder: true }" />
+  </div>
+} @else if (!parts().length) {
+  <div class="folder-grid">
+    @for (t of topCards(); track t.name) {
+      <button class="panel folder" type="button" (click)="go(t.name)">
+        <span class="fico"><app-icon name="folder" /></span>
+        <span class="desc">{{ t.name }}</span>
+        <small>{{ t.count }} {{ t.count === 1 ? 'file' : 'files' }} · {{ t.note }}</small>
+      </button>
+    }
+  </div>
+  @if (files().length) {
+    <div class="panel">
+      <div class="panel-h"><h2>Recently filed</h2></div>
+      <ng-container
+        *ngTemplateOutlet="table; context: { $implicit: files().slice(0, 8), showFolder: true }"
+      />
+    </div>
+  }
+} @else {
+  @if (subCards().length) {
+    @if (visibleSubs().length) {
+      <div class="folder-grid sm">
+        @for (s of visibleSubs(); track s.path) {
+          <button
+            class="panel folder"
+            type="button"
+            [class.empty-f]="!s.count"
+            (click)="go(s.path)"
+          >
+            <span class="fico"><app-icon name="folder" /></span>
+            <span class="desc">{{ s.name }}</span>
+            <small>{{ s.count }} {{ s.count === 1 ? 'file' : 'files' }}</small>
+          </button>
+        }
+      </div>
+    }
+    @if (emptySubs()) {
+      <div>
+        <button class="btn ghost sm" type="button" (click)="showEmpty.set(!showEmpty())">
+          {{ showEmpty() ? 'Hide empty folders' : 'Show ' + emptySubs() + ' empty folders' }}
+        </button>
+      </div>
+    }
+  }
+  @if (here().length || !subCards().length) {
+    <div class="panel">
+      <ng-container *ngTemplateOutlet="table; context: { $implicit: here(), showFolder: false }" />
+    </div>
+  }
+}
+
+<p class="sub" style="font-size: 12px">
+  Names and folders are proposed from the file name and matching transactions. Reading the contents
+  of receipts is planned for later. Files are kept {{ retentionYears }} years to match IRS
+  record-keeping periods.
+</p>
+
+<ng-template #table let-list let-showFolder="showFolder">
+  @if (!list.length) {
+    <div class="empty">This folder is empty. Files you file here show up automatically.</div>
+  } @else {
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            @if (showFolder) {
+              <th class="hide-sm">Folder</th>
+            }
+            <th class="hide-sm">Date</th>
+            <th class="amt">Amount</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (f of list; track f.id) {
+            <tr class="click" (click)="openFile(f.id)">
+              <td class="desc">
+                <span class="row" style="gap: 8px; flex-wrap: nowrap">
+                  <span style="color: var(--accent); flex: none"><app-icon name="files" /></span>
+                  <span style="min-width: 0; word-break: break-all"
+                    >{{ f.file_name
+                    }}<small
+                      >{{ kindName(f.kind)
+                      }}{{ linkedTxn(f.id) ? ' · linked to transaction' : '' }}</small
+                    ></span
+                  >
+                </span>
+              </td>
+              @if (showFolder) {
+                <td class="hide-sm">{{ f.folder_path.split('/').join(' / ') }}</td>
+              }
+              <td class="hide-sm num">{{ f.doc_date ? shortDate(f.doc_date) : '' }}</td>
+              <td class="amt num">{{ f.amount != null ? money(f.amount) : '' }}</td>
+              <td class="amt">
+                <button class="btn sm" type="button" (click)="download(f, $event)">Download</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</ng-template>
+
+@if (open()) {
+  <app-file-drawer
+    [fileId]="open()"
+    (closed)="openFile(null)"
+    (openTxn)="openFile(null); txnOpen.set($event)"
+  />
+}
+@if (txnOpen(); as tid) {
+  <app-txn-drawer [txnId]="tid" (closed)="txnOpen.set(null)" />
+}

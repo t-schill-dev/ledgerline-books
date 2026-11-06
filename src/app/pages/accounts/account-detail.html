@@ -1,0 +1,54 @@
+<div><a class="btn ghost sm" routerLink="/accounts">← All accounts</a></div>
+@if (account(); as a) {
+  <app-page-head [title]="a.name + (a.mask_last4 ? ' ••' + a.mask_last4 : '')" [sub]="subtitle()">
+    <button class="btn" type="button" (click)="importing.set(true)">Import CSV</button>
+    <button class="btn" type="button" (click)="editing.set(true)">Edit</button>
+    <button class="btn" type="button" (click)="toggleActive(a)">
+      {{ a.is_active ? 'Mark as closed' : 'Reopen' }}
+    </button>
+  </app-page-head>
+  <div class="grid g-kpi">
+    <div class="panel kpi">
+      <span class="lbl">Current balance</span
+      ><span class="val">{{ money(store.balance(a.id)) }}</span>
+    </div>
+    <div class="panel kpi">
+      <span class="lbl">Opening balance</span
+      ><span class="val">{{ money(a.opening_balance) }}</span>
+      <span class="note">{{
+        a.opening_balance_date ? 'as of ' + longDate(a.opening_balance_date) : ''
+      }}</span>
+    </div>
+    <div class="panel kpi">
+      <span class="lbl">Reconciled through</span>
+      <span class="val" style="font-size: 20px">{{
+        a.last_reconciled_date ? longDate(a.last_reconciled_date) : 'Not yet'
+      }}</span>
+    </div>
+    <div class="panel kpi">
+      <span class="lbl">Type</span
+      ><span class="val" style="font-size: 20px">{{ typeLabel(a.type) }}</span>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2>Transactions</h2></div>
+    <app-txn-table
+      [rows]="rows()"
+      emptyText="No transactions on this account yet."
+      (opened)="open.set($event)"
+    />
+  </div>
+  @if (importing()) {
+    <app-import-dialog [accountId]="a.id" (closed)="importing.set(false)" />
+  }
+  @if (open(); as tid) {
+    <app-txn-drawer [txnId]="tid" (closed)="open.set(null)" />
+  }
+  @if (editing()) {
+    <app-modal title="Edit account" (closed)="editing.set(false)">
+      <app-account-form [account]="a" (saved)="save($event)" (cancelled)="editing.set(false)" />
+    </app-modal>
+  }
+} @else {
+  <div class="panel empty">This account doesn't exist.</div>
+}

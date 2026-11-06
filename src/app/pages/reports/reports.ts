@@ -1,0 +1,178 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { BooksStore } from '../../core/books.store';
+import { downloadCsv } from '../../core/csv-export';
+import { longDate, money, money0, shortDate, today } from '../../core/format';
+import { necDueDate, scheduleC, taxParams, vendors1099 } from '../../core/tax';
+import { PageHead } from '../../layout/page-head';
+import { Toast } from '../../shared/toast.service';
+
+/** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
+@Component({
+  selector: 'app-reports',
+  imports: [FormsModule, PageHead],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './reports.html',
+})
+export class Reports {
+  protected readonly store = inject(BooksStore);
+  private readonly toast = inject(Toast);
+  protected readonly money = money;
+  protected readonly money0 = money0;
+  protected readonly shortDate = shortDate;
+  protected readonly longDate = longDate;
+
+  private readonly thisYear = Number(today().slice(0, 4));
+  protected readonly years = computed(() => {
+    const ys = new Set([this.thisYear]);
+    this.store.ledger().forEach((t) => ys.add(Number(t.txn_date.slice(0, 4))));
+    return [...ys].sort((a, b) => b - a);
+  });
+  protected readonly year = signal(this.thisYear);
+  protected readonly params = computed(() =>
+    taxParams(
+      this.store.taxParameters(),
+      this.year(),
+      this.store.profile()?.filing_status ?? 'single',
+    ),
+  );
+  protected readonly method = computed(() =>
+    this.store.business()?.accounting_method === 'accrual' ? 'Accrual basis' : 'Cash basis',
+  );
+
+  protected readonly schedule = computed(() =>
+    scheduleC(this.store.ledger(), this.store.categories(), this.year()),
+  );
+  protected readonly incomeLines = computed(() =>
+    this.schedule().lines.filter((l) => ['1', '2', '4', '6'].includes(l.line)),
+  );
+  protected readonly expenseLines = computed(() =>
+    this.schedule().lines.filter((l) => !['1', '2', '4', '6', '30'].includes(l.line)),
+  );
+  protected readonly homeOffice = computed(
+    () => this.schedule().lines.find((l) => l.line === '30')?.amount ?? 0,
+  );
+  protected readonly mealsPct = computed(
+    () => this.store.categoryByCode().get('meals')?.deductible_pct ?? 0,
+  );
+  protected readonly pending = computed(
+    () => this.store.reviewQueue().filter((t) => t.txn_date.startsWith(String(this.year()))).length,
+  );
+
+  protected readonly vendors = computed(() =>
+    vendors1099(
+      this.store.ledger(),
+      this.store.categories(),
+      this.store.files(),
+      this.year(),
+      this.params().nec1099Threshold,
+    ),
+  );
+  protected readonly necDue = computed(() => necDueDate(this.store.taxParameters(), this.year()));
+
+  // ------------------------------------------------------------ mileage
+  protected readonly trips = computed(() =>
+    this.store
+      .trips()
+      .filter((t) => t.trip_date.startsWith(String(this.year())))
+      .sort((a, b) => b.trip_date.localeCompare(a.trip_date)),
+  );
+  protected readonly miles = computed(() => this.trips().reduce((s, t) => s + t.miles, 0));
+  protected readonly mileageDeduction = computed(() =>
+    this.trips().reduce((s, t) => s + t.miles * t.rate_per_mile, 0),
+  );
+  protected readonly logging = signal(false);
+  protected readonly trip = signal({ date: today(), purpose: '', from: '', to: '', miles: '' });
+  protected readonly carExpenses = computed(
+    () => this.schedule().lines.find((l) => l.line === '9')?.amount ?? 0,
+  );
+
+  protected setTrip(patch: Partial<ReturnType<typeof this.trip>>): void {
+    this.trip.update((t) => ({ ...t, ...patch }));
+  }
+
+  protected async saveTrip(): Promise<void> {
+    const t = this.trip();
+    const miles = Number(t.miles);
+    if (!t.purpose.trim() || !(miles > 0)) {
+      this.toast.show('Add the business purpose and the miles driven');
+      return;
+    }
+    const rate = taxParams(
+      this.store.taxParameters(),
+      Number(t.date.slice(0, 4)),
+      'single',
+    ).mileageRate;
+    await this.store.addTrip({
+      trip_date: t.date,
+      purpose: t.purpose.trim(),
+      from_location: t.from.trim() || null,
+      to_location: t.to.trim() || null,
+      miles,
+      rate_per_mile: rate,
+    });
+    this.trip.set({ date: t.date, purpose: '', from: '', to: '', miles: '' });
+    this.logging.set(false);
+    this.toast.show(`Trip logged: ${miles} miles, ${money(miles * rate)}`);
+  }
+
+  protected async deleteTrip(id: string): Promise<void> {
+    await this.store.deleteTrip(id);
+    this.toast.show('Trip deleted');
+  }
+
+  // ------------------------------------------------------------ export
+  protected exportScheduleC(): void {
+    const s = this.schedule();
+    const rows: (string | number)[][] = s.lines.map((l) => [l.line, l.label, l.amount.toFixed(2)]);
+    rows.push(['28', 'Total expenses', s.totalExpenses.toFixed(2)]);
+    rows.push(['31', 'Net profit', s.netProfit.toFixed(2)]);
+    if (this.miles())
+      rows.push(['', `Mileage log: ${this.miles()} miles`, this.mileageDeduction().toFixed(2)]);
+    downloadCsv(`Schedule-C-${this.year()}.csv`, ['Line', 'Description', 'Amount'], rows);
+  }
+
+  protected exportTransactions(): void {
+    const y = String(this.year());
+    const rows = this.store
+      .ledger()
+      .filter((t) => t.txn_date.startsWith(y))
+      .sort((a, b) => a.txn_date.localeCompare(b.txn_date))
+      .map((t) => {
+        const c = this.store.categoryById().get(t.category_id ?? '');
+        return [
+          t.txn_date,
+          this.store.accountLabel(t.account_id),
+          t.payee_name,
+          t.description_raw,
+          c?.name ?? 'Uncategorized',
+          c?.schedule_c_line ?? '',
+          t.amount.toFixed(2),
+          t.business_use_pct,
+          t.review_status === 'reviewed' ? 'Reviewed' : 'Needs review',
+          t.memo,
+          this.store
+            .filesFor(t.id)
+            .map((f) => f.file_name)
+            .join('; '),
+        ];
+      });
+    downloadCsv(
+      `Transactions-${y}.csv`,
+      [
+        'Date',
+        'Account',
+        'Payee',
+        'Bank description',
+        'Category',
+        'Schedule C line',
+        'Amount',
+        'Business use %',
+        'Status',
+        'Memo',
+        'Receipts',
+      ],
+      rows,
+    );
+  }
+}

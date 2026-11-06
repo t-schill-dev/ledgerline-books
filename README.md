@@ -1,2 +1,87 @@
-# ledgerline-books
-Custom bookkeeping software for small business
+# Ledgerline Books
+
+Bookkeeping for a single-owner service business: income and expense tracking with Schedule C categories, a review queue, rules, CSV import, document filing, a dashboard with a 2026 tax estimate, and weekly backups. Built from the *Bookkeeping Software Analysis* in the owner's Google Drive.
+
+## Stack
+
+| Layer | Tool |
+|---|---|
+| Front end | Angular 22 (standalone components, signals) |
+| Hosting | Cloudflare Workers static assets (`wrangler.jsonc`, single-page-app routing) |
+| Database, login, files | Supabase: Postgres with row-level security, Auth, Storage |
+| Backups | GitHub Actions weekly `pg_dump` |
+| AI categorization | Pending. Rules and past matches only for now; no Claude API key needed |
+
+## Run it
+
+Needs Node 22.22.3+ or 24.
+
+```bash
+npm install
+npm start          # http://localhost:4200
+npm test           # unit tests
+npm run test:db    # applies migrations to a throwaway Postgres 16 and runs RLS tests
+```
+
+Without Supabase settings the app runs in **demo mode**: everything is stored in your browser (localStorage and IndexedDB) and nothing leaves your computer.
+
+## Connect Supabase
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the SQL editor, run the files in `supabase/migrations/` in order (or use `supabase db push` with the Supabase CLI).
+3. Copy **Project URL** and **anon public key** from Project Settings → API.
+4. Run with them set:
+
+```bash
+SUPABASE_URL=https://xxxx.supabase.co SUPABASE_ANON_KEY=eyJ... npm start
+```
+
+The anon key is safe in the browser because every table is protected by row-level security. Never put the **service role** key in the app.
+
+## Deploy to Cloudflare
+
+The app is served as static assets from a Cloudflare Worker (`wrangler.jsonc`). Connect the repository under **Workers & Pages → Create → Import a repository** with:
+
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- Non-production branch deploy command: `npx wrangler preview` (the default)
+- Builds for non-production branches: on (gives `uat` its own preview URL)
+- Variables: `SUPABASE_URL` and `SUPABASE_ANON_KEY` (leave them out to run in demo mode). Node 24 comes from `.node-version`.
+
+Set the production branch to `main`. To keep previews private, turn on Cloudflare Access for the Worker's preview URLs.
+
+## Backups
+
+`.github/workflows/backup.yml` runs every Sunday. It dumps the database with `pg_dump`, encrypts the file with your passphrase (AES-256), checks that it decrypts, and uploads it to a private Cloudflare R2 bucket. The first Sunday of each month is kept as a monthly copy for about 13 months. Weekly copies are kept for 8 weeks. Each run is listed under Settings → Backups. Scheduled runs only start once the workflow is on `main`. Before that, use **Actions → Backup → Run workflow**.
+
+Setup, once:
+
+1. In Cloudflare, go to **R2** and create a bucket such as `ledgerline-backups`. Leave public access off.
+2. Under **R2 → Manage API tokens**, create a token with *Object Read & Write* on that bucket only.
+3. In GitHub, go to **Settings → Secrets and variables → Actions** and add these secrets:
+   - `SUPABASE_DB_URL`: Supabase → Project Settings → Database → Connection string (session pooler URI, with the password)
+   - `BACKUP_PASSPHRASE`: a long random passphrase. Keep a copy in your password manager. Without it the backups can't be opened.
+   - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
+
+Until the secrets exist, the workflow skips with a warning instead of failing. To change how long copies are kept, add the repository variables `BACKUP_KEEP_WEEKLY_DAYS` (default 56), `BACKUP_KEEP_MONTHLY_DAYS` (400) or `BACKUP_KEEP_MANUAL_DAYS` (90).
+
+Restore a backup:
+
+```sh
+aws s3 cp s3://$R2_BUCKET/weekly/<file>.dump.gpg . --endpoint-url https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com
+gpg --decrypt <file>.dump.gpg > ledgerline.dump
+pg_restore --list ledgerline.dump | head          # look before restoring
+pg_restore --clean --if-exists --no-owner -d "$SUPABASE_DB_URL" ledgerline.dump
+```
+
+Receipts and statements in Supabase Storage aren't in the database dump. Download them from Files → Download all (.zip).
+
+## Branches
+
+- `main`: production
+- `uat`: user acceptance testing; feature branches merge here first
+- `feature/*`: one per feature, opened as a pull request into `uat`
+
+## Database
+
+`supabase/migrations/` holds the schema (20 tables), security (RLS policies, audit log, closed-period and hard-delete protection, storage bucket), and seed data (41 recommended categories mapped to Schedule C lines and the 2026 IRS figures). The full column reference is in the *Bookkeeping Software Database Schema* Google Sheet.
