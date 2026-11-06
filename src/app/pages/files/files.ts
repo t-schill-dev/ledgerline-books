@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../../core/app-config';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -68,6 +69,7 @@ export class Files {
   protected readonly money = money;
   protected readonly shortDate = shortDate;
   protected readonly size = sizeLabel;
+  protected readonly retentionYears = APP_CONFIG.recordRetentionYears;
   protected kindName(k: string): string {
     return KIND_LABEL[k as keyof typeof KIND_LABEL] ?? 'Document';
   }

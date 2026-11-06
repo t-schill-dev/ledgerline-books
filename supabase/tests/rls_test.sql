@@ -1,6 +1,4 @@
 -- Two users each see only their own business data; closed periods and hard deletes are blocked.
-grant select, insert, update, delete on all tables in schema public to authenticated;
-grant execute on all functions in schema public to authenticated;
 insert into auth.users (id) values ('11111111-1111-1111-1111-111111111111'), ('22222222-2222-2222-2222-222222222222');
 insert into public.businesses (id, owner_id, legal_name) values
   ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'User One LLC'),
@@ -55,3 +53,28 @@ do $$ begin
   assert (select count(*) from public.audit_log where table_name = 'transactions') = 2, 'audit rows written';
 end $$;
 select 'RLS tests passed' as result;
+
+-- backup history: readable when signed in, never writable from the app
+insert into public.backups (kind, status, file_name) values ('weekly', 'success', 'db-2026-11-01.dump');
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  assert (select count(*) from public.backups) = 1, 'backup history visible';
+  begin
+    insert into public.backups (kind, status) values ('manual', 'success');
+    raise exception 'app could write a backup row';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+-- not signed in: no access to any table
+set role anon;
+do $$ begin
+  begin
+    perform count(*) from public.transactions;
+    raise exception 'anon could read transactions';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;

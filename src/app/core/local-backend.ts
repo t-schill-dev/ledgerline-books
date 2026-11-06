@@ -1,5 +1,6 @@
 import { AuthUser, Backend } from './backend';
 import { TableName, Tables } from './models';
+import taxParameters from '../data/tax-parameters.generated.json';
 import systemCategories from '../data/systemCategories.json';
 
 const PREFIX = 'll_';
@@ -101,6 +102,7 @@ export class LocalBackend implements Backend {
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {
     let rows = this.read(table);
     if (table === 'categories') rows = [...(systemCategories as Row[]), ...rows];
+    if (table === 'tax_parameters') rows = taxParameters as Row[];
     if (match) rows = rows.filter((r) => matches(r, match as Row));
     return structuredClone(rows) as unknown as Tables[T][];
   }

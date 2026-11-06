@@ -4,11 +4,13 @@ import { suggest } from './categorize';
 import { cents } from './format';
 import {
   Account,
+  BankConnection,
   Business,
   CategorizationRule,
   Category,
   FileRecord,
   MileageLog,
+  TaxParameter,
   FilingStatus,
   ImportBatch,
   Profile,
@@ -38,6 +40,9 @@ export class BooksStore {
   readonly files = signal<FileRecord[]>([]);
   readonly fileLinks = signal<TransactionFile[]>([]);
   readonly trips = signal<MileageLog[]>([]);
+  readonly connections = signal<BankConnection[]>([]);
+  /** Tax figures from the tax_parameters table. */
+  readonly taxParameters = signal<TaxParameter[]>([]);
 
   readonly isDemo = this.backend.mode === 'demo';
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
@@ -86,11 +91,14 @@ export class BooksStore {
       const user = await this.backend.currentUser();
       this.user.set(user);
       if (!user) return;
-      const [profiles, businesses, categories] = await Promise.all([
+      const [profiles, businesses, categories, taxParameters] = await Promise.all([
         this.backend.select('profiles', { id: user.id }),
         this.backend.select('businesses', { owner_id: user.id }),
         this.backend.select('categories'),
+        this.backend.select('tax_parameters'),
       ]);
+      if (!taxParameters.length) throw new Error('Tax figures are missing from the database');
+      this.taxParameters.set(taxParameters);
       this.profile.set(profiles[0] ?? null);
       const business = businesses[0] ?? null;
       this.business.set(business);
@@ -105,15 +113,19 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks, trips] = await Promise.all([
-      this.backend.select('accounts', { business_id: businessId }),
-      this.backend.select('transactions', { business_id: businessId }),
-      this.backend.select('categorization_rules', { business_id: businessId }),
-      this.backend.select('files', { business_id: businessId }),
-      this.backend.select('transaction_files'),
-      this.backend.select('mileage_logs', { business_id: businessId }),
-    ]);
+    const [accounts, transactions, rules, files, fileLinks, trips, connections] = await Promise.all(
+      [
+        this.backend.select('accounts', { business_id: businessId }),
+        this.backend.select('transactions', { business_id: businessId }),
+        this.backend.select('categorization_rules', { business_id: businessId }),
+        this.backend.select('files', { business_id: businessId }),
+        this.backend.select('transaction_files'),
+        this.backend.select('mileage_logs', { business_id: businessId }),
+        this.backend.select('bank_connections', { business_id: businessId }),
+      ],
+    );
     this.trips.set(trips);
+    this.connections.set(connections);
     this.accounts.set(accounts);
     this.transactions.set(transactions);
     this.rules.set(rules);
@@ -137,6 +149,7 @@ export class BooksStore {
     this.files.set([]);
     this.fileLinks.set([]);
     this.trips.set([]);
+    this.connections.set([]);
     this.loading = null;
   }
 
@@ -269,7 +282,7 @@ export class BooksStore {
     return this.updateTransaction(t.id, patch);
   }
 
-  /** Transactions are kept for 7 years, so "delete" only hides them. */
+  /** Transactions are kept for the retention period, so "delete" only hides them. */
   deleteTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { deleted_at: new Date().toISOString() });
   }
@@ -417,6 +430,31 @@ export class BooksStore {
     const user = this.user();
     if (!user || !this.profile()) return;
     this.profile.set(await this.backend.update('profiles', user.id, patch));
+  }
+
+  async updateBusiness(patch: Partial<Business>): Promise<void> {
+    const b = this.requireBusiness();
+    this.business.set(await this.backend.update('businesses', b.id, patch));
+  }
+
+  // ------------------------------------------------------------ bank connections
+
+  async addConnection(input: Partial<BankConnection>): Promise<BankConnection> {
+    const b = this.requireBusiness();
+    const [c] = await this.backend.insert('bank_connections', [{ ...input, business_id: b.id }]);
+    this.connections.update((l) => [...l, c]);
+    return c;
+  }
+
+  async updateConnection(id: string, patch: Partial<BankConnection>): Promise<BankConnection> {
+    const c = await this.backend.update('bank_connections', id, patch);
+    this.connections.update((l) => l.map((x) => (x.id === id ? c : x)));
+    return c;
+  }
+
+  /** Accounts fed by a connection. */
+  accountsFor(connectionId: string): Account[] {
+    return this.accounts().filter((a) => a.bank_connection_id === connectionId);
   }
 
   // ------------------------------------------------------------ rules

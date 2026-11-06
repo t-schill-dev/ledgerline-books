@@ -73,8 +73,8 @@
       </table>
     </div>
     <p class="sub" style="font-size: 12px; margin-top: 8px">
-      Meals count at 50%, and mixed-use items at their business-use percentage. Line 27a is itemized
-      in Part V. Owner draws, transfers and tax payments are not expenses.
+      Meals count at {{ mealsPct() }}%, and mixed-use items at their business-use percentage. Line
+      27a is itemized in Part V. Owner draws, transfers and tax payments are not expenses.
       @if (pending()) {
         <b>{{ pending() }} transactions in Review are not included yet.</b>
       }

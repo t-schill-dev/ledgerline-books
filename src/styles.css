@@ -58,6 +58,7 @@ a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 .btn.sm{padding:4px 9px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
 .btn.ghost{background:none;border-color:transparent;color:var(--accent)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
@@ -66,6 +67,10 @@ a.btn{text-decoration:none;color:inherit;display:inline-flex;align-items:center}
 .g-kpi{grid-template-columns:repeat(4,minmax(0,1fr))}
 .g-2{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
 .g-2e{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.conn{padding:10px 0;border-top:1px solid var(--line)}
+.conn:first-of-type{border-top:0}
+.conn.off{opacity:.65}
 .kpi{display:grid;gap:4px}
 .kpi .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
 .kpi .val{font-family:var(--f-num);font-size:26px;font-weight:500;letter-spacing:-.02em}
@@ -153,8 +158,9 @@ label.btn{display:inline-flex;align-items:center}
 .callout{background:var(--info-soft);color:var(--fg);border-radius:10px;padding:12px 14px;font-size:13px}
 .empty{color:var(--muted);text-align:center;padding:28px 0}
 .tabbar{display:none}
-@media (max-width:980px){.g-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.g-2,.g-2e{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:980px){.g-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.g-2,.g-2e{grid-template-columns:minmax(0,1fr)}.g-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){
+.g-3{grid-template-columns:minmax(0,1fr)}
   .app{grid-template-columns:minmax(0,1fr)}
   .side{display:none}
   .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--nav);z-index:20;padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));justify-content:space-around}
