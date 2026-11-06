@@ -38,6 +38,25 @@ export class SupabaseBackend implements Backend {
     await this.db.auth.signOut();
   }
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const { data } = await this.db.auth.getSession();
+    const email = data.session?.user.email;
+    if (!email) throw new Error('Sign in again to change your password');
+    const check = await this.db.auth.signInWithPassword({ email, password: currentPassword });
+    if (check.error) throw new Error('Your current password is not right');
+    await this.setNewPassword(newPassword);
+  }
+
+  async sendPasswordReset(email: string, redirectTo: string): Promise<void> {
+    const { error } = await this.db.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+  }
+
+  async setNewPassword(newPassword: string): Promise<void> {
+    const { error } = await this.db.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+  }
+
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {
     const all: Tables[T][] = [];
     for (let from = 0; ; from += PAGE) {

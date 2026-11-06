@@ -5,6 +5,10 @@ import { Shell } from './layout/shell';
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login) },
   {
+    path: 'reset-password',
+    loadComponent: () => import('./pages/reset-password').then((m) => m.ResetPassword),
+  },
+  {
     path: 'setup',
     canActivate: [signedIn],
     loadComponent: () => import('./pages/setup/setup').then((m) => m.Setup),

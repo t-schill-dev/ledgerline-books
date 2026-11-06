@@ -100,6 +100,15 @@ export class LocalBackend implements Backend {
     return DEMO_USER;
   }
   async signOut(): Promise<void> {}
+  async changePassword(): Promise<void> {
+    throw new Error('Demo mode has no password');
+  }
+  async sendPasswordReset(): Promise<void> {
+    throw new Error('Demo mode has no password');
+  }
+  async setNewPassword(): Promise<void> {
+    throw new Error('Demo mode has no password');
+  }
 
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {
     let rows = this.read(table);

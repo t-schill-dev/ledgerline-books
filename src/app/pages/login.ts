@@ -1,9 +1,27 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { markActive } from '../core/activity';
 import { APP_CONFIG } from '../core/app-config';
 import { BooksStore } from '../core/books.store';
+
+type Mode = 'in' | 'up' | 'reset';
+
+const TEXT: Record<Mode, { sub: string; submit: string }> = {
+  in: { sub: 'Sign in to your books.', submit: 'Sign in' },
+  up: { sub: 'Create your login.', submit: 'Create account' },
+  reset: {
+    sub: 'Enter your email and we’ll send a link to choose a new password.',
+    submit: 'Send reset link',
+  },
+};
 
 @Component({
   selector: 'app-login',
@@ -12,7 +30,7 @@ import { BooksStore } from '../core/books.store';
   template: `<form class="panel auth" (ngSubmit)="submit()">
     <div>
       <h1>Ledgerline</h1>
-      <p class="sub">{{ mode() === 'in' ? 'Sign in to your books.' : 'Create your login.' }}</p>
+      <p class="sub">{{ text().sub }}</p>
     </div>
     <div class="field">
       <label for="email">Email</label>
@@ -25,39 +43,46 @@ import { BooksStore } from '../core/books.store';
         [(ngModel)]="email"
       />
     </div>
-    <div class="field">
-      <label for="pw">Password</label>
-      <input
-        id="pw"
-        name="pw"
-        type="password"
-        minlength="8"
-        required
-        [attr.autocomplete]="mode() === 'in' ? 'current-password' : 'new-password'"
-        [(ngModel)]="password"
-      />
-    </div>
+    @if (mode() !== 'reset') {
+      <div class="field">
+        <label for="pw">Password</label>
+        <input
+          id="pw"
+          name="pw"
+          type="password"
+          [attr.minlength]="minLength"
+          required
+          [attr.autocomplete]="mode() === 'in' ? 'current-password' : 'new-password'"
+          [(ngModel)]="password"
+        />
+      </div>
+    }
     @if (message()) {
       <div [class]="isError() ? 'err' : 'callout'" role="status">{{ message() }}</div>
     }
-    <button class="btn primary" type="submit" [disabled]="busy()">
-      {{ mode() === 'in' ? 'Sign in' : 'Create account' }}
-    </button>
-    <button class="btn ghost" type="button" (click)="toggle()">
-      {{ mode() === 'in' ? 'New here? Create a login' : 'Have a login? Sign in' }}
-    </button>
+    <button class="btn primary" type="submit" [disabled]="busy()">{{ text().submit }}</button>
+    @if (mode() === 'in') {
+      <button class="btn ghost" type="button" (click)="setMode('reset')">Forgot password?</button>
+      <button class="btn ghost" type="button" (click)="setMode('up')">
+        New here? Create a login
+      </button>
+    } @else {
+      <button class="btn ghost" type="button" (click)="setMode('in')">Back to sign in</button>
+    }
   </form>`,
 })
 export class Login implements OnInit {
   private readonly store = inject(BooksStore);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly minLength = APP_CONFIG.minPasswordLength;
   protected email = '';
   protected password = '';
-  protected readonly mode = signal<'in' | 'up'>('in');
+  protected readonly mode = signal<Mode>('in');
+  protected readonly text = computed(() => TEXT[this.mode()]);
   protected readonly busy = signal(false);
   protected readonly message = signal('');
   protected readonly isError = signal(false);
-  private readonly route = inject(ActivatedRoute);
 
   ngOnInit(): void {
     if (this.route.snapshot.queryParamMap.get('reason') === 'idle' || this.store.signedOutIdle())
@@ -66,8 +91,8 @@ export class Login implements OnInit {
       );
   }
 
-  protected toggle(): void {
-    this.mode.update((m) => (m === 'in' ? 'up' : 'in'));
+  protected setMode(m: Mode): void {
+    this.mode.set(m);
     this.message.set('');
   }
 
@@ -78,6 +103,14 @@ export class Login implements OnInit {
       if (this.mode() === 'in') {
         await this.store.signIn(this.email, this.password);
         await this.router.navigateByUrl('/');
+      } else if (this.mode() === 'reset') {
+        await this.store.backend.sendPasswordReset(
+          this.email.trim(),
+          `${location.origin}/reset-password`,
+        );
+        this.isError.set(false);
+        // Same answer whether or not the address has a login, so it can't be used to probe.
+        this.message.set('If that email has a login, a reset link is on its way.');
       } else {
         const user = await this.store.backend.signUp(this.email, this.password);
         if (user) {
@@ -92,7 +125,7 @@ export class Login implements OnInit {
       }
     } catch (e) {
       this.isError.set(true);
-      this.message.set(e instanceof Error ? e.message : 'Sign-in failed');
+      this.message.set(e instanceof Error ? e.message : 'Something went wrong');
     } finally {
       this.busy.set(false);
     }
