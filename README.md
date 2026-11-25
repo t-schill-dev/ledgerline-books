@@ -2,6 +2,15 @@
 
 Bookkeeping for a single-owner service business: income and expense tracking with Schedule C categories, a review queue, rules, CSV import, document filing, a dashboard with a 2026 tax estimate, and weekly backups. Built from the *Bookkeeping Software Analysis* in the owner's Google Drive.
 
+## Part of the business hub
+
+Since 25 November 2026 Ledgerline is the **Books** part of the business hub, but it stays its own app with its own database. The plan is in the [business hub plan](https://github.com/t-schill-dev/trts-client-portal-web/blob/uat/docs/business-hub-plan.md) (sections 6 and 7). Planned here, not built yet:
+
+- Read-only summary and transactions views, plus a read-only database user that the hub uses to show them to the owner.
+- Two-step sign-in (authenticator), asked before settings, details or any change, and a one-time sign-in pass from the hub.
+- A second user: the assistant, with full access and their own login, so a members list with owner and assistant roles replaces the single-owner access rules.
+- The hub's client ID on customer payees, so income can be matched to a client.
+
 ## Stack
 
 | Layer | Tool |
