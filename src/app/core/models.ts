@@ -214,6 +214,7 @@ export interface BankConnection {
   id: Id;
   business_id: Id;
   provider: 'teller' | 'plaid' | 'simplefin';
+  provider_enrollment_id: string | null;
   institution_name: string | null;
   status: 'active' | 'needs_reauth' | 'disconnected' | 'error';
   last_synced_at: string | null;

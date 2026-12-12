@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { confidenceLabel } from '../../core/ai';
 import { BooksStore } from '../../core/books.store';
 import { money, shortDate } from '../../core/format';
@@ -17,7 +24,7 @@ import { TxnDrawer } from '../../shared/txn-drawer';
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './review.html',
 })
-export class Review {
+export class Review implements OnInit {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly money = money;
@@ -31,6 +38,11 @@ export class Review {
   protected readonly confidence = confidenceLabel;
   protected readonly items = this.store.reviewQueue;
   protected readonly count = computed(() => this.items().length);
+
+  ngOnInit(): void {
+    // Rows added in the background (the bank feed) get rule and past-match suggestions on first view.
+    if (!this.store.isDemo) void this.store.suggestForNew();
+  }
 
   protected pick(t: Transaction): string | null {
     return this.picks()[t.id] ?? t.suggested_category_id;

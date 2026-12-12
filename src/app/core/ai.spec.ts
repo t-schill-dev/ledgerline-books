@@ -70,14 +70,13 @@ describe('documents', () => {
   });
   it('sends the file type and contents to the worker', async () => {
     let sent: Record<string, unknown> = {};
-    const ai = new AiClient(
-      'https://ai.test',
-      { accessToken: async () => 'tok' },
-      (async (_u: string, init?: RequestInit) => {
-        sent = JSON.parse(init!.body as string);
-        return new Response(JSON.stringify({ drafts: [], warnings: [] }));
-      }) as unknown as typeof fetch,
-    );
+    const ai = new AiClient('https://ai.test', { accessToken: async () => 'tok' }, (async (
+      _u: string,
+      init?: RequestInit,
+    ) => {
+      sent = JSON.parse(init!.body as string);
+      return new Response(JSON.stringify({ drafts: [], warnings: [] }));
+    }) as unknown as typeof fetch);
     await ai.readDocument('b1', new Blob(['hello'], { type: 'image/png' }));
     expect(sent).toEqual({ business_id: 'b1', media_type: 'image/png', data: 'aGVsbG8=' });
   });

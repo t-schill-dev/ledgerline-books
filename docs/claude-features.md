@@ -77,6 +77,41 @@ The demo (guest and local) never shows Claude features and never contacts the wo
 - Switch on with `FEATURE_DOCUMENTS` set to `"true"` in `worker/wrangler.jsonc` (plus the steps above).
 - Not done: splitting one PDF with many receipts, duplicate detection against existing transactions (the usual `account_id` + `external_id` check does not apply to read documents), and OCR for handwriting beyond what Claude can read.
 
+## Bank feed (Teller)
+
+A read-only feed of posted bank and card transactions into the review queue. Off by default. It is not an AI feature, but it runs in the same worker and uses the same kind of switches.
+
+**What the owner needs first (not provided by this repository)**
+- A Teller account and application (https://teller.io). Teller gives you an **application id** and, for the `development` and `production` environments, a **client certificate and key** (mutual TLS). The `sandbox` environment needs neither and uses fake banks. Teller's pricing and plan limits are theirs to state: check https://teller.io/pricing and confirm you are allowed to use live bank data before turning this on. Treat this as a likely paid service and costs as unknown until you have read their terms.
+- The webhook signing secret from Teller's Application Settings, and a webhook pointing at `https://<worker address>/webhooks/teller`.
+
+**How it works**
+1. Settings → Bank connections → "Connect a bank" opens Teller's own sign-in window. Bank passwords go to Teller and the bank, never to this app.
+2. When it finishes, the app sends the access token and enrollment id to the worker (`POST /v1/bank/enroll`). The worker checks the caller owns the business, calls Teller to confirm the token, creates the connection and its accounts, **encrypts the token** (AES-256-GCM, key in Cloudflare only) and stores it in `bank_connection_secrets`, a table the browser cannot read, then runs a first sync (90 days).
+3. A sync reads posted transactions and inserts them with `source = 'bank_feed'`, `review_status = 'needs_review'` and `external_id` = Teller's id. A unique key on (`account_id`, `external_id`) means a row is never added twice, and rows already there (even ones you reviewed or deleted) are never changed. Pending transactions are skipped because they can change id when they post. Rows dated inside a closed period are skipped and counted.
+4. Teller calls the webhook (`transactions.processed`, at least once a day). The worker checks the signature (HMAC-SHA256, rejects anything older than 3 minutes) and syncs that bank. `enrollment.disconnected` marks the connection "needs sign-in". "Sync now" in Settings does the same by hand (not more than once a minute).
+5. New rows get rule and past-match suggestions the next time Review opens. Nothing is accepted automatically.
+
+**mTLS note.** Outside the sandbox, Teller refuses calls without your client certificate. In Cloudflare this is a certificate binding:
+```bash
+npx wrangler mtls-certificate upload --cert cert.pem --key key.pem --name teller-client
+# then add to worker/wrangler.jsonc:
+#   "mtls_certificates": [{ "binding": "TELLER_MTLS", "certificate_id": "<id printed by the command>" }]
+```
+Without the binding the worker answers "not set up" for any environment other than `sandbox`.
+
+**Secrets and settings**
+- Secrets: `SUPABASE_SERVICE_ROLE_KEY`, `TELLER_WEBHOOK_SECRET`, `TELLER_TOKEN_KEY` (32 random bytes, base64: `openssl rand -base64 32`). The service role key is used only for the webhook and for the token table; every other call uses the signed-in user's token. Keep the token key in a password manager: without it, stored tokens cannot be read and each bank must be connected again.
+- Worker settings: `FEATURE_BANK_FEED` = `"true"`, `TELLER_ENVIRONMENT` = `sandbox`, `development` or `production`.
+- App build variables: `TELLER_APPLICATION_ID`, `TELLER_ENVIRONMENT`, `AI_API_URL`.
+- Migration `20261212000009_bank_feed.sql` (token table, one connection per enrollment).
+
+**Known gaps**
+- The sign of credit card amounts is assumed (card purchases are positive in Teller and are flipped to negative here). The rule is covered by tests, but Teller's docs do not state it: check it in the sandbox with a credit card account before use.
+- New bank accounts start with an opening balance of 0, so the balance shown in Books is the sum of imported transactions, not the bank's balance. Reconciliation (plan item 1.6) is the place to set that right.
+- Transfers between your own accounts are not matched up, and only the first 90 days are read on connection.
+- Not tested against Teller's live or sandbox servers: the tests use a fake Teller.
+
 ## Model notes
 
 - Haiku 5.5 and Sonnet 5.5 are called through the official Anthropic SDK with a fixed JSON format and `effort: low`.

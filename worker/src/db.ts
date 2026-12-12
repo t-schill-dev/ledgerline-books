@@ -9,11 +9,12 @@ export class Db {
     private readonly env: Env,
     private readonly token: string,
     private readonly doFetch: Fetch = fetch,
+    private readonly apiKey?: string,
   ) {}
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
     return {
-      apikey: this.env.SUPABASE_ANON_KEY ?? '',
+      apikey: this.apiKey ?? this.env.SUPABASE_ANON_KEY ?? '',
       authorization: `Bearer ${this.token}`,
       'content-type': 'application/json',
       ...extra,
@@ -38,6 +39,59 @@ export class Db {
       body: JSON.stringify(row),
     });
     if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save the usage record.');
+  }
+
+  /** Inserts rows, skipping any that already exist (by the unique columns). Returns the rows added. */
+  async insertIgnoringDuplicates<T>(
+    table: string,
+    rows: Record<string, unknown>[],
+    onConflict: string,
+  ): Promise<T[]> {
+    if (!rows.length) return [];
+    const res = await this.doFetch(this.url(table, `on_conflict=${onConflict}`), {
+      method: 'POST',
+      headers: this.headers({ prefer: 'resolution=ignore-duplicates,return=representation' }),
+      body: JSON.stringify(rows),
+    });
+    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save the transactions.');
+    return (await res.json()) as T[];
+  }
+
+  async insertReturning<T>(table: string, row: Record<string, unknown>): Promise<T> {
+    const res = await this.doFetch(this.url(table, ''), {
+      method: 'POST',
+      headers: this.headers({ prefer: 'return=representation' }),
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+    return ((await res.json()) as T[])[0] as T;
+  }
+
+  /** Updates rows matching a PostgREST filter, e.g. "id=eq.123". */
+  async patch(table: string, filter: string, row: Record<string, unknown>): Promise<void> {
+    const res = await this.doFetch(this.url(table, filter), {
+      method: 'PATCH',
+      headers: this.headers({ prefer: 'return=minimal' }),
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+  }
+
+  async upsert(table: string, row: Record<string, unknown>, onConflict: string): Promise<void> {
+    const res = await this.doFetch(this.url(table, `on_conflict=${onConflict}`), {
+      method: 'POST',
+      headers: this.headers({ prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+  }
+
+  async delete(table: string, filter: string): Promise<void> {
+    const res = await this.doFetch(this.url(table, filter), {
+      method: 'DELETE',
+      headers: this.headers(),
+    });
+    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
   }
 
   /** Number of rows matching the filter (exact count, no rows returned). */
