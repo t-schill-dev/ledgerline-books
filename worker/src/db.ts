@@ -27,13 +27,13 @@ export class Db {
   }
 
   async select<T>(table: string, query: string): Promise<T[]> {
-    const res = await this.doFetch(this.url(table, query), { headers: this.headers() });
+    const res = await this.doFetch.call(globalThis, this.url(table, query), { headers: this.headers() });
     if (!res.ok) throw new HttpError(502, 'database_error', 'Could not read your books.');
     return (await res.json()) as T[];
   }
 
   async insert(table: string, row: Record<string, unknown>): Promise<void> {
-    const res = await this.doFetch(this.url(table, ''), {
+    const res = await this.doFetch.call(globalThis, this.url(table, ''), {
       method: 'POST',
       headers: this.headers({ prefer: 'return=minimal' }),
       body: JSON.stringify(row),
@@ -48,7 +48,7 @@ export class Db {
     onConflict: string,
   ): Promise<T[]> {
     if (!rows.length) return [];
-    const res = await this.doFetch(this.url(table, `on_conflict=${onConflict}`), {
+    const res = await this.doFetch.call(globalThis, this.url(table, `on_conflict=${onConflict}`), {
       method: 'POST',
       headers: this.headers({ prefer: 'resolution=ignore-duplicates,return=representation' }),
       body: JSON.stringify(rows),
@@ -58,7 +58,7 @@ export class Db {
   }
 
   async insertReturning<T>(table: string, row: Record<string, unknown>): Promise<T> {
-    const res = await this.doFetch(this.url(table, ''), {
+    const res = await this.doFetch.call(globalThis, this.url(table, ''), {
       method: 'POST',
       headers: this.headers({ prefer: 'return=representation' }),
       body: JSON.stringify(row),
@@ -69,7 +69,7 @@ export class Db {
 
   /** Inserts one row and throws if the database refuses it (for example a duplicate). */
   async insertStrict(table: string, row: Record<string, unknown>): Promise<void> {
-    const res = await this.doFetch(this.url(table, ''), {
+    const res = await this.doFetch.call(globalThis, this.url(table, ''), {
       method: 'POST',
       headers: this.headers({ prefer: 'return=minimal' }),
       body: JSON.stringify(row),
@@ -79,7 +79,7 @@ export class Db {
 
   /** Updates rows matching a PostgREST filter, e.g. "id=eq.123". */
   async patch(table: string, filter: string, row: Record<string, unknown>): Promise<void> {
-    const res = await this.doFetch(this.url(table, filter), {
+    const res = await this.doFetch.call(globalThis, this.url(table, filter), {
       method: 'PATCH',
       headers: this.headers({ prefer: 'return=minimal' }),
       body: JSON.stringify(row),
@@ -88,7 +88,7 @@ export class Db {
   }
 
   async upsert(table: string, row: Record<string, unknown>, onConflict: string): Promise<void> {
-    const res = await this.doFetch(this.url(table, `on_conflict=${onConflict}`), {
+    const res = await this.doFetch.call(globalThis, this.url(table, `on_conflict=${onConflict}`), {
       method: 'POST',
       headers: this.headers({ prefer: 'resolution=merge-duplicates,return=minimal' }),
       body: JSON.stringify(row),
@@ -97,7 +97,7 @@ export class Db {
   }
 
   async delete(table: string, filter: string): Promise<void> {
-    const res = await this.doFetch(this.url(table, filter), {
+    const res = await this.doFetch.call(globalThis, this.url(table, filter), {
       method: 'DELETE',
       headers: this.headers(),
     });
@@ -106,7 +106,7 @@ export class Db {
 
   /** Number of rows matching the filter (exact count, no rows returned). */
   async count(table: string, query: string): Promise<number> {
-    const res = await this.doFetch(this.url(table, `${query}&select=id`), {
+    const res = await this.doFetch.call(globalThis, this.url(table, `${query}&select=id`), {
       method: 'HEAD',
       headers: this.headers({ prefer: 'count=exact' }),
     });
