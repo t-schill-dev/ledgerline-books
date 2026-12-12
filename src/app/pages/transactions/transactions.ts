@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
 import { downloadCsv } from '../../core/csv-export';
 import { money, today } from '../../core/format';
+import { postings } from '../../core/splits';
 import { PageHead } from '../../layout/page-head';
 import { AddTxnDialog } from '../../shared/add-txn-dialog';
 import { ImportDialog } from '../../shared/import-dialog';
@@ -45,15 +46,27 @@ export class Transactions {
             : c.kind === 'expense' || c.kind === 'cogs'),
       ),
   );
+  /** Ids of split transactions that have a line in the chosen category. */
+  private readonly splitMatches = computed(() => {
+    const cat = this.categoryFilter();
+    return new Set(
+      this.store
+        .splits()
+        .filter((l) => l.category_id === cat)
+        .map((l) => l.transaction_id),
+    );
+  });
   protected readonly rows = computed(() => {
     const q = this.q().toLowerCase();
+    const inSplit = this.splitMatches();
     return this.store
       .ledger()
       .filter(
         (t) =>
           (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
           (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
-          (this.categoryFilter() === 'all' || t.category_id === this.categoryFilter()) &&
+          (this.categoryFilter() === 'all' ||
+            (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&
           (this.accountFilter() === 'all' || t.account_id === this.accountFilter()) &&
           (!q || `${t.payee_name} ${t.description_raw} ${t.memo ?? ''}`.toLowerCase().includes(q)),
       );
@@ -61,11 +74,11 @@ export class Transactions {
   protected readonly subtitle = computed(() => {
     const r = this.rows();
     // Transfers, owner draws and tax payments are listed but are not income or expenses.
-    const pl = r.filter(
-      (t) => this.store.categoryById().get(t.category_id ?? '')?.kind !== 'non_pl',
+    const pl = postings(r, this.store.splits()).filter(
+      (p) => this.store.categoryById().get(p.category_id ?? '')?.kind !== 'non_pl',
     );
     const label = this.kind() === 'income' ? 'business income' : 'business expenses';
-    return `${r.length} transaction${r.length === 1 ? '' : 's'} · ${label} ${money(Math.abs(pl.reduce((s, t) => s + t.amount, 0)))}`;
+    return `${r.length} transaction${r.length === 1 ? '' : 's'} · ${label} ${money(Math.abs(pl.reduce((s, p) => s + p.amount, 0)))}`;
   });
 
   protected export(): void {
@@ -82,9 +95,11 @@ export class Transactions {
         'Business use %',
         'Memo',
         'Status',
+        'Split',
       ],
-      this.rows().map((t) => {
-        const c = this.store.categoryById().get(t.category_id ?? '');
+      postings(this.rows(), this.store.splits()).map((p) => {
+        const t = p.txn;
+        const c = this.store.categoryById().get(p.category_id ?? '');
         return [
           t.txn_date,
           t.payee_name,
@@ -92,10 +107,11 @@ export class Transactions {
           c?.name ?? '',
           c?.schedule_c_line ?? '',
           this.store.accountLabel(t.account_id),
-          t.amount,
-          t.business_use_pct,
-          t.memo,
+          p.amount,
+          p.business_use_pct,
+          p.memo,
           t.review_status === 'reviewed' ? 'Reviewed' : 'Needs review',
+          t.is_split ? 'Split line' : '',
         ];
       }),
     );
