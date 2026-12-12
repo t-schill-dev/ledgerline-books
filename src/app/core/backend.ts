@@ -29,6 +29,14 @@ export interface Backend {
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<Tables[T]>;
   remove<T extends TableName>(table: T, match: Partial<Tables[T]>): Promise<void>;
 
+  /**
+   * Closes the books through a month end (one month at a time, after review).
+   * Throws a plain-language message when the rules are not met.
+   */
+  closePeriod(businessId: string, through: string): Promise<void>;
+  /** Reopens the latest closed month. A reason is required and is kept on record. */
+  reopenPeriod(businessId: string, reason: string): Promise<void>;
+
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */
   fileUrl(path: string, downloadName?: string): Promise<string>;
