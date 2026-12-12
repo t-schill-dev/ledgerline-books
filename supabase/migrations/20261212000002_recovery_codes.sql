@@ -135,7 +135,7 @@ begin
     'profiles','businesses','bank_connections','accounts','files','payees','import_batches',
     'categorization_rules','transactions','mileage_logs','tax_estimates','estimated_payments',
     'period_closes','ai_interactions','categories','transaction_splits','transaction_files',
-    'category_preferences','audit_log','business_members']
+    'category_preferences','audit_log','business_members','business_invites']
   loop
     if to_regclass('public.' || t) is not null then
       execute format('create policy mfa_required on public.%I as restrictive for all to authenticated using ((select public.mfa_satisfied())) with check ((select public.mfa_satisfied()))', t);
