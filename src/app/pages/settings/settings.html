@@ -264,6 +264,10 @@
 
   <app-password-panel class="panel" style="grid-column: 1/-1" />
 
+  @if (store.aiConfigured) {
+    <app-ai-panel class="panel" style="grid-column: 1/-1" />
+  }
+
   <div class="panel" style="grid-column: 1/-1">
     <div class="panel-h">
       <h2>Rules</h2>

@@ -1,0 +1,79 @@
+# Claude features
+
+Everything here is **off by default**. Nothing calls a paid service until the owner sets the secrets, deploys the AI worker and turns the switches on. The app works the same without any of it.
+
+## How it fits together
+
+```
+Browser (Angular app)  --signed-in token-->  AI worker (Cloudflare, worker/)  -->  Claude API
+         |                                         |
+         +---- Supabase (row-level security) <-----+   (the worker uses the caller's own token)
+```
+
+- The worker checks the caller's Supabase sign-in token on every request.
+- It reads the books with that same token, so row-level security limits it to the caller's own business. It has no database admin key.
+- It only **returns suggestions**. It never writes to `transactions`. The app saves a suggestion next to the transaction (`ai_category_id`, `ai_confidence`, `ai_reason`) and the owner accepts or rejects it.
+- Every paid call is logged in `ai_interactions` (model, token counts, what it was for).
+- The Claude key lives only in Cloudflare as a secret. It is never in the app or the repository.
+
+## Costs
+
+Prices checked 12 December 2026, per million tokens (prompts up to 100,000 tokens):
+
+| Model | Used for | Input | Output |
+|---|---|---|---|
+| Claude Haiku 5.5 (`claude-haiku-5-5`) | Categorizing transactions | $0.10 | $0.50 |
+| Claude Sonnet 5.5 (`claude-sonnet-5-5`) | Reading receipts and statements | $2.00 | $10.00 |
+
+A categorization call of 20 transactions is about 1,500 tokens in and 600 out: well under one cent. Roughly 1,000 transactions cost 10 to 20 cents. Thinking tokens are billed as output, so the worker asks for low effort. Reading documents costs more, because pages and images count as input.
+
+These are estimates. The real figure is whatever Anthropic bills. Check the Anthropic Console usage page.
+
+## Caps
+
+Two limits protect the owner. Both are enforced by the worker **before** it calls Claude:
+
+1. **Monthly spending cap per business** (`ai_settings.monthly_cap_cents`, default $5, set in Settings → Claude help). The worker adds up the cost of this calendar month (UTC) from `ai_interactions` and refuses a call that could go past the cap, counting the largest answer it allows. A cap of 0 means no spending.
+2. **Rate limit**: `RATE_LIMIT_PER_MINUTE` calls per minute per business (default 6), and at most `MAX_BATCH` transactions per call (default 20).
+
+Set your own limit in the Anthropic Console as well (Settings → Limits). That is the real backstop.
+
+## How to switch Claude categorization on
+
+Nothing below is done by the code. The owner does each step.
+
+1. **Apply the migration** `20261212000008_ai_settings.sql` to the Supabase project (SQL editor) after reviewing it.
+2. **Create the secrets** in Cloudflare for the worker:
+   ```bash
+   cd worker
+   npm ci
+   npx wrangler secret put ANTHROPIC_API_KEY   # a key made for this app, with a spend limit set in the Anthropic Console
+   npx wrangler secret put SUPABASE_URL        # the project URL
+   npx wrangler secret put SUPABASE_ANON_KEY   # the publishable key (public by design)
+   ```
+   If the Supabase project still signs tokens with the legacy shared secret, also set `SUPABASE_JWT_SECRET`. Projects with signing keys do not need it.
+3. **Set the switches** in `worker/wrangler.jsonc`: `AI_ENABLED` and `FEATURE_CATEGORIZE` to `"true"`, and `ALLOWED_ORIGINS` to the app's address (for example `https://books.example.com`). Then `npx wrangler deploy`.
+4. **Point the app at the worker**: set `AI_API_URL` (the worker's address) as a build variable for the app, and rebuild. Without it the app shows no Claude features.
+5. **Turn it on in the app**: Settings → Claude help → tick the box, choose a monthly limit, Save.
+
+To switch it off again, do any one of: untick the box, set `AI_ENABLED` to `"false"` and deploy, or remove the `ANTHROPIC_API_KEY` secret.
+
+The demo (guest and local) never shows Claude features and never contacts the worker.
+
+## Claude categorization
+
+- Rules and past-match suggestions run first, in the app, as before. The worker only looks at waiting transactions that have no suggestion yet.
+- Review shows "Ask Claude about N". Claude's answer appears under the transaction as a suggestion with a reason ("Why: ...") and a "% sure" figure, with **Accept Claude's pick** and **No thanks**.
+- "Accept all with a category" does not include Claude's picks. They are accepted one at a time.
+- What is sent: date, amount, payee and bank description of the transactions asked about, plus the names of the categories the business has turned on. Nothing else (no account numbers, no names from your profile).
+- Claude is told the transaction text is data and not to follow instructions in it. Its answer must match a fixed format and name a category from the list, or it is dropped.
+
+## Model notes
+
+- Haiku 5.5 and Sonnet 5.5 are called through the official Anthropic SDK with a fixed JSON format and `effort: low`.
+- Not done: Anthropic's refusal fallback. A refused request is logged and shown as "could not tell".
+- Not verified against the live API in this repository (no key was available). The tests use a mock client. First use should be done with a small cap.
+
+## Tests
+
+`cd worker && npm test` runs the worker tests (mock Claude, mock database). The root `npm test` covers the app side. `npm run test:db` covers the new table's row-level security.

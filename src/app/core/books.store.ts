@@ -1,10 +1,13 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
+import { environment } from '../../environments/environment';
+import { AiClient, chunk } from './ai';
 import { AuthUser, BACKEND } from './backend';
 import { suggest } from './categorize';
 import { cents } from './format';
 import { isGuest } from './guest';
 import {
   Account,
+  AiSettings,
   BankConnection,
   Business,
   CategorizationRule,
@@ -52,6 +55,14 @@ export class BooksStore {
   readonly fileLinks = signal<TransactionFile[]>([]);
   readonly trips = signal<MileageLog[]>([]);
   readonly connections = signal<BankConnection[]>([]);
+  /** Claude switch and monthly cap for this business; null until saved once. */
+  readonly aiSettings = signal<AiSettings | null>(null);
+  /** Claude help is only offered when the build knows the AI worker and the owner turned it on. */
+  readonly aiAvailable = computed(
+    () => !this.isDemo && !!environment.aiApiUrl && !!this.aiSettings()?.ai_enabled,
+  );
+  /** The AI worker is part of this build, so Settings can show the switch (off by default). */
+  readonly aiConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
   /** Tax figures from the tax_parameters table. */
   readonly taxParameters = signal<TaxParameter[]>([]);
 
@@ -152,6 +163,13 @@ export class BooksStore {
     this.files.set(files);
     const ids = new Set(files.map((f) => f.id));
     this.fileLinks.set(fileLinks.filter((l) => ids.has(l.file_id)));
+    // Optional feature: a database without the AI table yet must not break loading.
+    this.aiSettings.set(
+      await this.backend
+        .select('ai_settings', { business_id: businessId })
+        .then((rows) => rows[0] ?? null)
+        .catch(() => null),
+    );
   }
 
   async signIn(email: string, password: string): Promise<void> {
@@ -176,6 +194,7 @@ export class BooksStore {
     this.fileLinks.set([]);
     this.trips.set([]);
     this.connections.set([]);
+    this.aiSettings.set(null);
     this.loading = null;
   }
 
@@ -461,6 +480,72 @@ export class BooksStore {
   async updateBusiness(patch: Partial<Business>): Promise<void> {
     const b = this.requireBusiness();
     this.business.set(await this.backend.update('businesses', b.id, patch));
+  }
+
+  // ------------------------------------------------------------ Claude help
+
+  private aiClient(): AiClient {
+    return new AiClient(environment.aiApiUrl, this.backend);
+  }
+
+  /** Waiting transactions that rules and past matches could not sort. */
+  readonly aiCandidates = computed(() =>
+    this.reviewQueue().filter(
+      (t) => !t.category_id && !t.suggested_category_id && !t.ai_category_id,
+    ),
+  );
+
+  /**
+   * Asks Claude about waiting transactions that have no suggestion yet. Claude's answer is
+   * saved beside the transaction as a suggestion only; the owner still accepts each one.
+   */
+  async askClaude(
+    list: Transaction[] = this.aiCandidates(),
+  ): Promise<{ suggested: number; unsure: number; spentCents: number; capCents: number }> {
+    const b = this.requireBusiness();
+    let suggested = 0;
+    let unsure = 0;
+    let usage = { spent_cents: 0, cap_cents: 0 };
+    for (const ids of chunk(
+      list.map((t) => t.id),
+      20,
+    )) {
+      const reply = await this.aiClient().categorize(b.id, ids);
+      usage = reply.usage;
+      unsure += reply.skipped.length;
+      for (const s of reply.suggestions) {
+        await this.updateTransaction(s.transaction_id, {
+          ai_category_id: s.category_id,
+          ai_confidence: s.confidence,
+          ai_reason: s.reason,
+        });
+        suggested++;
+      }
+    }
+    return { suggested, unsure, spentCents: usage.spent_cents, capCents: usage.cap_cents };
+  }
+
+  /** The owner said no to Claude's suggestion. It goes away and the transaction keeps waiting. */
+  rejectAi(t: Transaction): Promise<Transaction> {
+    return this.updateTransaction(t.id, {
+      ai_category_id: null,
+      ai_confidence: null,
+      ai_reason: null,
+    });
+  }
+
+  async saveAiSettings(input: { ai_enabled: boolean; monthly_cap_cents: number }): Promise<void> {
+    const b = this.requireBusiness();
+    const patch = { ...input, updated_at: new Date().toISOString() };
+    const current = this.aiSettings();
+    const saved = current
+      ? await this.backend.update('ai_settings', current.id, patch)
+      : (await this.backend.insert('ai_settings', [{ business_id: b.id, ...patch }]))[0];
+    this.aiSettings.set(saved);
+  }
+
+  aiUsage() {
+    return this.aiClient().usage(this.requireBusiness().id);
   }
 
   // ------------------------------------------------------------ bank connections

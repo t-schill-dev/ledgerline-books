@@ -17,6 +17,8 @@ export interface Backend {
   signIn(email: string, password: string): Promise<AuthUser>;
   signUp(email: string, password: string): Promise<AuthUser | null>;
   signOut(): Promise<void>;
+  /** The signed-in user's access token for the AI worker; null in demo mode. */
+  accessToken(): Promise<string | null>;
   /** Checks the current password, then sets a new one for the signed-in user. */
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
   /** Emails a link that opens redirectTo signed in, to choose a new password. */

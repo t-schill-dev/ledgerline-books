@@ -100,6 +100,8 @@ td.amt,th.amt{text-align:right;white-space:nowrap}
 .review-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;padding:14px 0;border-bottom:1px solid var(--line)}
 .review-item:last-child{border-bottom:0}
 .ai-line{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:flex-start}
+.ai-suggest{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;background:var(--info-soft);border-radius:10px;padding:8px 10px;font-size:13px}
+.ai-suggest .why{color:var(--muted)}
 .ai-dot{flex:none;width:18px;height:18px;border-radius:5px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:11px;font-weight:700;font-family:var(--f-display)}
 .conf{display:inline-block;width:44px;height:5px;border-radius:3px;background:var(--surface-2);vertical-align:middle;overflow:hidden;margin-left:4px}
 .conf i{display:block;height:100%;background:var(--accent)}

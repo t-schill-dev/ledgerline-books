@@ -123,3 +123,48 @@ do $$ begin
   assert (select count(*) from public.audit_log where table_name = 'category_preferences') = 1, 'preference audited';
 end $$;
 select 'Category tests passed' as result;
+
+-- Claude settings: off by default, per business, capped, never visible across businesses
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  insert into public.ai_settings (business_id) values ('aaaaaaaa-0000-0000-0000-000000000001');
+  assert (select ai_enabled from public.ai_settings) = false, 'AI is off by default';
+  assert (select monthly_cap_cents from public.ai_settings) = 500, 'default cap is $5';
+  update public.ai_settings set ai_enabled = true, monthly_cap_cents = 1000;
+  assert (select ai_enabled from public.ai_settings), 'owner can turn AI on';
+  begin
+    insert into public.ai_settings (business_id) values ('aaaaaaaa-0000-0000-0000-000000000002');
+    raise exception 'settings written for another business';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.ai_settings set monthly_cap_cents = -1;
+    raise exception 'negative cap accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.ai_settings set monthly_cap_cents = 100001;
+    raise exception 'huge cap accepted';
+  exception when check_violation then null;
+  end;
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  assert (select count(*) from public.ai_settings) = 0, 'other business settings hidden';
+  update public.ai_settings set ai_enabled = false;
+end $$;
+reset role;
+do $$ begin
+  assert (select ai_enabled from public.ai_settings) = true, 'other owner could not change settings';
+end $$;
+set role anon;
+do $$ begin
+  begin
+    perform count(*) from public.ai_settings;
+    raise exception 'anon could read ai_settings';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'AI settings tests passed' as result;

@@ -105,6 +105,9 @@ export interface Transaction {
   suggested_category_id: Id | null;
   suggestion_source: SuggestionSource | null;
   ai_reason: string | null;
+  /** Claude's suggested category, shown beside the rule suggestion; never filed on its own. */
+  ai_category_id: Id | null;
+  ai_confidence: number | null;
   rule_id: Id | null;
   deleted_at: string | null;
   created_at: string;
@@ -179,6 +182,15 @@ export interface BankConnection {
   created_at: string;
 }
 
+/** Whether Claude may help this business, and the most it may spend per month. */
+export interface AiSettings {
+  id: Id;
+  business_id: Id;
+  ai_enabled: boolean;
+  monthly_cap_cents: number;
+  updated_at: string;
+}
+
 /** One run of the database backup job (written by the job, read-only in the app). */
 export interface Backup {
   id: Id;
@@ -241,6 +253,7 @@ export interface Tables {
   estimated_payments: EstimatedPayment;
   mileage_logs: MileageLog;
   backups: Backup;
+  ai_settings: AiSettings;
   tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;

@@ -19,7 +19,7 @@ Since 25 November 2026 Ledgerline is the **Books** part of the business hub, but
 | Hosting | Cloudflare Workers static assets (`wrangler.jsonc`, single-page-app routing) |
 | Database, login, files | Supabase: Postgres with row-level security, Auth, Storage |
 | Backups | GitHub Actions weekly `pg_dump` |
-| AI categorization | Pending. Rules and past matches only for now; no Claude API key needed |
+| AI help | Optional, off by default: a Cloudflare Worker in `worker/` calls Claude. See [docs/claude-features.md](docs/claude-features.md). Rules and past matches work without it |
 
 ## Run it
 

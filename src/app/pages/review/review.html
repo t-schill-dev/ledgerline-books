@@ -2,6 +2,11 @@
   title="Review queue"
   sub="New transactions with a suggested category from your rules and past transactions. Accept, change, or turn one into a rule."
 >
+  @if (store.aiAvailable() && store.aiCandidates().length) {
+    <button class="btn" type="button" [disabled]="asking()" (click)="askClaude()">
+      {{ asking() ? 'Asking Claude…' : 'Ask Claude about ' + store.aiCandidates().length }}
+    </button>
+  }
   @if (count()) {
     <button class="btn primary" type="button" (click)="acceptAll()">
       Accept all with a category
@@ -45,11 +50,32 @@
             @if (t.rule_id && !picks()[t.id]) {
               <span class="pill info">Rule</span>
             }
-            @if (t.ai_reason && !picks()[t.id]) {
+            @if (t.ai_reason && !t.ai_category_id && !picks()[t.id]) {
               <br />{{ t.ai_reason }}
             }
           </span>
         </div>
+        @if (t.ai_category_id && !picks()[t.id]) {
+          <div
+            class="ai-suggest"
+            role="group"
+            [attr.aria-label]="'Claude suggestion for ' + (t.payee_name || t.description_raw)"
+          >
+            <div>
+              <b>Claude suggests {{ store.categoryName(t.ai_category_id) }}</b>
+              <span class="pill info">{{ confidence(t.ai_confidence) }}</span>
+              <br /><span class="why">Why: {{ t.ai_reason }}</span> <br /><span class="why"
+                >Claude can be wrong. Nothing is filed until you accept.</span
+              >
+            </div>
+            <div class="row" style="gap: 6px">
+              <button class="btn primary sm" type="button" (click)="useAi(t)">
+                Accept Claude's pick
+              </button>
+              <button class="btn sm" type="button" (click)="rejectAi(t)">No thanks</button>
+            </div>
+          </div>
+        }
       </div>
       <div class="review-actions">
         <app-category-select

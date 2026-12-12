@@ -11,6 +11,8 @@ const demo = process.env.DEMO === '1';
 const env = {
   supabaseUrl: demo ? '' : process.env.SUPABASE_URL || committed.url || '',
   supabaseAnonKey: demo ? '' : process.env.SUPABASE_ANON_KEY || committed.publishableKey || '',
+  // Address of the AI worker (worker/). Empty hides every Claude feature.
+  aiApiUrl: demo ? '' : (process.env.AI_API_URL || '').replace(/\/$/, ''),
 };
 mkdirSync(new URL('../src/environments/', import.meta.url), { recursive: true });
 writeFileSync(
