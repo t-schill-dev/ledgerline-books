@@ -190,3 +190,7 @@ a.nav-btn{text-decoration:none}
 .field input:invalid:not(:placeholder-shown){border-color:var(--expense)}
 /* Routed pages render inside their host element; give it the page rhythm. */
 .wrap > :not(router-outlet){display:grid;gap:18px;align-content:start;min-width:0}
+/* Locked (closed-month) marker and plain fieldsets used to disable a group of fields */
+.lock{display:inline-flex;margin-left:4px;color:var(--muted);vertical-align:middle}
+.lock svg{width:14px!important;height:14px!important}
+fieldset.plain{border:0;padding:0;margin:0;min-width:0;display:grid;gap:16px}
