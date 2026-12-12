@@ -8,6 +8,7 @@ export interface Env {
   // Plain settings (wrangler.jsonc "vars")
   AI_ENABLED?: string;
   FEATURE_CATEGORIZE?: string;
+  FEATURE_DOCUMENTS?: string;
   ALLOWED_ORIGINS?: string;
   RATE_LIMIT_PER_MINUTE?: string;
   MAX_BATCH?: string;

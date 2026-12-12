@@ -2,6 +2,9 @@
   title="Review queue"
   sub="New transactions with a suggested category from your rules and past transactions. Accept, change, or turn one into a rule."
 >
+  @if (store.aiAvailable()) {
+    <button class="btn" type="button" (click)="reading.set(true)">Read a receipt</button>
+  }
   @if (store.aiAvailable() && store.aiCandidates().length) {
     <button class="btn" type="button" [disabled]="asking()" (click)="askClaude()">
       {{ asking() ? 'Asking Claude…' : 'Ask Claude about ' + store.aiCandidates().length }}
@@ -96,6 +99,9 @@
 </div>
 @if (ruleFor(); as t) {
   <app-rule-dialog [txn]="t" [startCategory]="pick(t)" (closed)="ruleFor.set(null)" />
+}
+@if (reading()) {
+  <app-read-doc-dialog (closed)="reading.set(false)" />
 }
 @if (open(); as id) {
   <app-txn-drawer [txnId]="id" (closed)="open.set(null)" />

@@ -5,6 +5,7 @@ import { money, shortDate } from '../../core/format';
 import { Transaction } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
 import { CategorySelect } from '../../shared/category-select';
+import { ReadDocDialog } from '../../shared/read-doc-dialog';
 import { RuleDialog } from '../../shared/rule-dialog';
 import { Toast } from '../../shared/toast.service';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -12,7 +13,7 @@ import { TxnDrawer } from '../../shared/txn-drawer';
 /** New transactions with their suggested category, waiting for the owner to accept. */
 @Component({
   selector: 'app-review',
-  imports: [PageHead, CategorySelect, RuleDialog, TxnDrawer],
+  imports: [PageHead, CategorySelect, RuleDialog, TxnDrawer, ReadDocDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './review.html',
 })
@@ -26,6 +27,7 @@ export class Review {
   protected readonly ruleFor = signal<Transaction | null>(null);
   protected readonly open = signal<string | null>(null);
   protected readonly asking = signal(false);
+  protected readonly reading = signal(false);
   protected readonly confidence = confidenceLabel;
   protected readonly items = this.store.reviewQueue;
   protected readonly count = computed(() => this.items().length);

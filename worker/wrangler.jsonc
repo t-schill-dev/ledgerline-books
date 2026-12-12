@@ -12,6 +12,7 @@
     "AI_ENABLED": "false",
     // One switch per feature, each also needs the master switch and the business's own setting.
     "FEATURE_CATEGORIZE": "false",
+    "FEATURE_DOCUMENTS": "false",
     // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
     "ALLOWED_ORIGINS": "",
     // Calls per minute per business, and the most transactions sent in one call.

@@ -1,6 +1,7 @@
 import { authenticate, supabaseVerifier, Verifier } from './auth';
 import { anthropicClient, ClaudeClient } from './claude';
 import { categorize, Deps } from './categorize';
+import { readDocument } from './documents';
 import { Db } from './db';
 import { Env, flag } from './env';
 import { errorResponse, HttpError, json } from './errors';
@@ -65,6 +66,7 @@ export function createHandler(make: (env: Env) => Services) {
           {
             available: true,
             categorize: flag(env.FEATURE_CATEGORIZE),
+            documents: flag(env.FEATURE_DOCUMENTS),
             spent_cents: usage.spentCents,
             cap_cents: cap,
           },
@@ -76,6 +78,13 @@ export function createHandler(make: (env: Env) => Services) {
       if (url.pathname === '/v1/categorize' && request.method === 'POST') {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         return json(await categorize(env, db, deps, caller, body), 200, cors);
+      }
+      if (url.pathname === '/v1/documents/read' && request.method === 'POST') {
+        // Documents are large; refuse early on the declared size.
+        if (Number(request.headers.get('content-length') ?? 0) > 15_000_000)
+          throw new HttpError(413, 'too_big', 'That file is too big.');
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(await readDocument(env, db, deps, caller, body), 200, cors);
       }
       throw new HttpError(404, 'not_found', 'Not found.');
     } catch (e) {

@@ -3,7 +3,7 @@ import { Env, flag, intSetting } from './env';
 import { HttpError } from './errors';
 import { costNano, NANO_PER_CENT, nanoToCentsCeil } from './pricing';
 
-export type Feature = 'FEATURE_CATEGORIZE';
+export type Feature = 'FEATURE_CATEGORIZE' | 'FEATURE_DOCUMENTS';
 
 export interface AiSettings {
   ai_enabled: boolean;
@@ -118,4 +118,19 @@ export interface LogEntry {
 
 export async function logInteraction(db: Db, entry: LogEntry): Promise<void> {
   await db.insert('ai_interactions', { records_changed: [], approved_by_user: null, ...entry });
+}
+
+/** The checks every paid call goes through, in order. Returns what the caller needs next. */
+export async function startCall(
+  env: Env,
+  db: Db,
+  feature: Feature,
+  businessId: string,
+  now: Date,
+): Promise<{ settings: AiSettings; usage: Usage }> {
+  assertFeatureOn(env, feature);
+  const settings = await loadSettings(db, businessId);
+  await assertWithinRate(db, env, businessId, now);
+  const usage = await monthlyUsage(db, businessId, now, settings.monthly_cap_cents);
+  return { settings, usage };
 }

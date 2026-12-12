@@ -68,6 +68,15 @@ The demo (guest and local) never shows Claude features and never contacts the wo
 - What is sent: date, amount, payee and bank description of the transactions asked about, plus the names of the categories the business has turned on. Nothing else (no account numbers, no names from your profile).
 - Claude is told the transaction text is data and not to follow instructions in it. Its answer must match a fixed format and name a category from the list, or it is dropped.
 
+## Claude document reading
+
+- Review → **Read a receipt** (only shown once Claude help is on). Choose a photo (JPG, PNG, GIF, WebP, up to 5 MB) or a PDF (up to 10 MB) and an account.
+- The worker sends the file to Claude Sonnet 5.5 and returns draft rows. A receipt or invoice gives one row (the grand total). A statement gives one row per transaction. Amounts and dates are checked in code; a row that cannot be read is left out and the dialog says so. A total that does not match the lines is flagged.
+- The owner edits each row and ticks the ones to keep. They are added as **waiting** transactions (source `upload`, `needs_review`), and the document is filed under "Expenses/Needs a folder" and linked to them. Rules and past matches still suggest categories. Nothing is filed as reviewed.
+- Cost: a photo of a receipt is a few cents at most. A multi-page statement PDF costs more because pages count as input; the monthly cap blocks a call that could go over.
+- Switch on with `FEATURE_DOCUMENTS` set to `"true"` in `worker/wrangler.jsonc` (plus the steps above).
+- Not done: splitting one PDF with many receipts, duplicate detection against existing transactions (the usual `account_id` + `external_id` check does not apply to read documents), and OCR for handwriting beyond what Claude can read.
+
 ## Model notes
 
 - Haiku 5.5 and Sonnet 5.5 are called through the official Anthropic SDK with a fixed JSON format and `effort: low`.
