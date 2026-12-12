@@ -225,10 +225,46 @@ export interface TaxParameter {
   value_text: string | null;
 }
 
+export type MemberRole = 'owner' | 'assistant';
+
+/** Someone with access to a business: the owner, or an assistant with their own login. */
+export interface BusinessMember {
+  id: Id;
+  business_id: Id;
+  user_id: Id;
+  role: MemberRole;
+  email: string | null;
+  invited_by: Id | null;
+  created_at: string;
+}
+
+/** An invitation waiting for the person to sign in with this email and accept. */
+export interface BusinessInvite {
+  id: Id;
+  business_id: Id;
+  email: string;
+  role: 'assistant';
+  invited_by: Id | null;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+}
+
+/** An invitation as the invited person sees it. */
+export interface PendingInvite {
+  id: Id;
+  business_name: string;
+  role: string;
+  invited_at: string;
+  expires_at: string;
+}
+
 /** Tables the app reads and writes through a backend. */
 export interface Tables {
   profiles: Profile;
   businesses: Business;
+  business_members: BusinessMember;
+  business_invites: BusinessInvite;
   accounts: Account;
   categories: Category;
   category_preferences: CategoryPreference;

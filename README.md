@@ -11,6 +11,17 @@ Since 25 November 2026 Ledgerline is the **Books** part of the business hub, but
 - A second user: the assistant, with full access and their own login, so a members list with owner and assistant roles replaces the single-owner access rules.
 - The hub's client ID on customer payees, so income can be matched to a client.
 
+## People with access
+
+The owner can give an **assistant** full access to the books through the assistant's own login (Settings → People with access). Nobody shares a password.
+
+- Invite: the owner enters an email address. Ledgerline does not send email; the owner tells the assistant to sign up (or sign in) with exactly that address and confirm it. The assistant then sees the invitation and accepts it. Invitations last 14 days and the owner can cancel them. The address must match the confirmed login email, so check it for typos.
+- Assistants can read and change everything in the books: transactions, accounts, files, rules, categories, mileage, reports, imports, and the files in storage. They can read the owner's tax profile (the estimate needs it).
+- Only the owner can change the business and tax settings, see backups, invite or remove people, or delete the business. An assistant can leave on their own. Removing someone ends their access immediately.
+- Each person manages their own password and two-step sign-in. The audit log records who made each change (user id and role: owner or assistant).
+- The owner row is created automatically and can't be removed. The database rules are in `supabase/migrations/20261212000003_roles.sql` and tested in `supabase/tests/rls_roles_test.sql`.
+- Hub sign-in: access is tied to the person's login (user id), not to how they signed in, so a one-time sign-in pass from the business hub works for the owner or an assistant alike once that link is agreed.
+
 ## Stack
 
 | Layer | Tool |

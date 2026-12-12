@@ -1,5 +1,5 @@
 import { InjectionToken } from '@angular/core';
-import { TableName, Tables } from './models';
+import { PendingInvite, TableName, Tables } from './models';
 
 export interface AuthUser {
   id: string;
@@ -23,6 +23,11 @@ export interface Backend {
   sendPasswordReset(email: string, redirectTo: string): Promise<void>;
   /** Sets a new password for the session a reset link opened. */
   setNewPassword(newPassword: string): Promise<void>;
+
+  /** Invitations waiting for the signed-in person's confirmed email address. */
+  pendingInvites(): Promise<PendingInvite[]>;
+  /** Joins the business the invitation is for. Returns that business's id. */
+  acceptInvite(inviteId: string): Promise<string>;
 
   select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]>;
   insert<T extends TableName>(table: T, rows: Partial<Tables[T]>[]): Promise<Tables[T][]>;

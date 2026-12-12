@@ -1,7 +1,7 @@
 import { APP_CONFIG } from './app-config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { AuthUser, Backend } from './backend';
-import { TableName, Tables } from './models';
+import { PendingInvite, TableName, Tables } from './models';
 
 const BUCKET = 'files';
 const PAGE = 1000;
@@ -11,8 +11,8 @@ export class SupabaseBackend implements Backend {
   readonly mode = 'supabase' as const;
   private readonly db: SupabaseClient;
 
-  constructor(url: string, anonKey: string) {
-    this.db = createClient(url, anonKey);
+  constructor(url: string, anonKey: string, client?: SupabaseClient) {
+    this.db = client ?? createClient(url, anonKey);
   }
 
   async currentUser(): Promise<AuthUser | null> {
@@ -55,6 +55,18 @@ export class SupabaseBackend implements Backend {
   async setNewPassword(newPassword: string): Promise<void> {
     const { error } = await this.db.auth.updateUser({ password: newPassword });
     if (error) throw error;
+  }
+
+  async pendingInvites(): Promise<PendingInvite[]> {
+    const { data, error } = await this.db.rpc('my_pending_invites');
+    if (error) throw error;
+    return (data ?? []) as PendingInvite[];
+  }
+
+  async acceptInvite(inviteId: string): Promise<string> {
+    const { data, error } = await this.db.rpc('accept_invite', { invite_id: inviteId });
+    if (error) throw error;
+    return data as string;
   }
 
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {

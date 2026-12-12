@@ -1,5 +1,5 @@
 import { AuthUser, Backend } from './backend';
-import { TableName, Tables } from './models';
+import { PendingInvite, TableName, Tables } from './models';
 import taxParameters from '../data/tax-parameters.generated.json';
 import systemCategories from '../data/categories.generated.json';
 
@@ -108,6 +108,14 @@ export class LocalBackend implements Backend {
   }
   async setNewPassword(): Promise<void> {
     throw new Error('Demo mode has no password');
+  }
+
+  // Sharing the books needs a second login, which demo mode doesn't have.
+  async pendingInvites(): Promise<PendingInvite[]> {
+    return [];
+  }
+  async acceptInvite(): Promise<string> {
+    throw new Error('Demo mode has no login, so there is nobody to invite');
   }
 
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {

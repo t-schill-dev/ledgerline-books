@@ -16,7 +16,7 @@ Note: the branch `feature/reconciler-handling` deletes the CI workflows, the dat
 |---|---|---|---|
 | 1.1 | Backup restore test and failure alert | 3-4 | A restore into a scratch project is proven and written down. A failed backup run sends an email. |
 | 1.2 | Two-factor sign-in (authenticator app, recovery codes) | 4-6 | Sign-in needs the code. Recovery codes work. Tests cover it. |
-| 1.3 | Access control and roles | 6-10 | Owner, and an assistant role with full Books access through their own account. The hub sign-in link is agreed with the hub plan. Row-level security tests cover each role. |
+| 1.3 | Access control and roles | 6-10 | Owner, and an assistant role with full Books access through their own account. The hub sign-in link is agreed with the hub plan. Row-level security tests cover each role. **Status: [x] built on `feature/roles-access` (the hub sign-in link is still to be agreed), waiting for the database migration and a UAT check.** |
 | 1.4 | Closed-period screen | 4-6 | Close a month, see it locked, reopen with a reason. The existing database protection is used. |
 | 1.5 | Splits screen | 4-6 | One transaction can be split across categories, with totals that must match. Reports use the splits. |
 | 1.6 | Reconciliation | 8-12 | Match against a statement, show the difference, mark a month reconciled. |

@@ -9,6 +9,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/reset-password').then((m) => m.ResetPassword),
   },
   {
+    path: 'invite',
+    canActivate: [signedIn],
+    loadComponent: () => import('./pages/invite').then((m) => m.Invite),
+  },
+  {
     path: 'setup',
     canActivate: [signedIn],
     loadComponent: () => import('./pages/setup/setup').then((m) => m.Setup),
