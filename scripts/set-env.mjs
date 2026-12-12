@@ -21,11 +21,16 @@ writeFileSync(
 );
 // Keep the content security policy in step with the Supabase project this build talks to.
 const headersFile = new URL('../public/_headers', import.meta.url);
-if (existsSync(headersFile) && env.supabaseUrl) {
-  const host = new URL(env.supabaseUrl).host;
-  const text = readFileSync(headersFile, 'utf8');
-  const next = text.replace(/\b[a-z0-9-]+\.supabase\.co\b/g, host);
-  if (next !== text) writeFileSync(headersFile, next);
+if (existsSync(headersFile)) {
+  let text = readFileSync(headersFile, 'utf8');
+  if (env.supabaseUrl) text = text.replace(/\b[a-z0-9-]+\.supabase\.co\b/g, new URL(env.supabaseUrl).host);
+  // The AI worker's address (AI_API_URL) must be allowed to receive requests from the page.
+  // Added here so no address is written into the committed policy.
+  if (env.aiApiUrl) {
+    const origin = new URL(env.aiApiUrl).origin;
+    if (!text.includes(origin)) text = text.replace("connect-src 'self'", `connect-src 'self' ${origin}`);
+  }
+  writeFileSync(headersFile, text);
 }
 console.log(
   env.supabaseUrl ? `Supabase: ${env.supabaseUrl}` : 'Demo mode: data stays in this browser',
