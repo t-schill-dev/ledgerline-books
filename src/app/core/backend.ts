@@ -74,6 +74,19 @@ export interface Backend {
   remove<T extends TableName>(table: T, match: Partial<Tables[T]>): Promise<void>;
 
   /**
+   * Marks the ticked transactions reconciled and stores the record. Refuses unless the
+   * statement balance matches to the cent.
+   */
+  reconcileAccount(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void>;
+  /** Undoes the latest reconciliation of an account. */
+  undoReconciliation(reconciliationId: string): Promise<void>;
+
+  /**
    * Replaces all split lines of a transaction in one step and marks it split (and reviewed).
    * An empty list removes the split. Throws a plain message when the lines do not add up.
    */

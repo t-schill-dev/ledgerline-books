@@ -186,6 +186,21 @@ export class SupabaseBackend implements Backend {
     if (error) throw error;
   }
 
+  async reconcileAccount(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    const { error } = await this.db.rpc('reconcile_account', {
+      p_account: accountId,
+      p_statement_date: statementDate,
+      p_ending_balance: endingBalance,
+      p_txn_ids: transactionIds,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async setSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
     const { error } = await this.db.rpc('set_splits', { p_txn: transactionId, p_lines: lines });
     if (error) throw new Error(error.message);
@@ -195,6 +210,13 @@ export class SupabaseBackend implements Backend {
     const { error } = await this.db.rpc('close_period', {
       p_business: businessId,
       p_through: through,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async undoReconciliation(reconciliationId: string): Promise<void> {
+    const { error } = await this.db.rpc('undo_reconciliation', {
+      p_reconciliation: reconciliationId,
     });
     if (error) throw new Error(error.message);
   }
@@ -233,6 +255,7 @@ export class SupabaseBackend implements Backend {
 /** PostgREST returns numeric columns as strings; the app works with numbers. */
 const NUMERIC = new Set([
   'amount',
+  'statement_ending_balance',
   'opening_balance',
   'business_use_pct',
   'deductible_pct',

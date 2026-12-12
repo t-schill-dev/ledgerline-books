@@ -51,6 +51,13 @@ import { Toast } from './toast.service';
           <dd>{{ money(deductible()!) }}</dd>
         }
       </dl>
+      @if (reconciled()) {
+        <div class="callout" role="status">
+          <b>This transaction is reconciled.</b> It was matched to a bank statement. You can still
+          change the category, but changing it now won't change the statement. To change the amount,
+          the date or to delete it, undo that reconciliation first on the account page.
+        </div>
+      }
       @if (locked()) {
         <div class="callout" role="status">
           <b>This transaction is locked.</b> It is in a month you closed (through
@@ -168,8 +175,14 @@ import { Toast } from './toast.service';
           class="btn"
           type="button"
           style="margin-left:auto;color:var(--expense)"
-          [disabled]="locked()"
-          [attr.title]="locked() ? 'This month is closed. Reopen it to delete this.' : null"
+          [disabled]="locked() || reconciled()"
+          [attr.title]="
+            locked()
+              ? 'This month is closed. Reopen it to delete this.'
+              : reconciled()
+                ? 'Reconciled. Undo the reconciliation to delete this.'
+                : null
+          "
           (click)="remove()"
         >
           Delete
@@ -199,6 +212,7 @@ export class TxnDrawer {
   protected readonly txn = computed(() =>
     this.store.transactions().find((t) => t.id === this.txnId()),
   );
+  protected readonly reconciled = computed(() => this.txn()?.status === 'reconciled');
   protected readonly locked = computed(() => {
     const t = this.txn();
     return !!t && this.store.isLocked(t);

@@ -13,6 +13,7 @@ import {
   CategoryPreference,
   FileRecord,
   MileageLog,
+  Reconciliation,
   PeriodClose,
   TaxParameter,
   FilingStatus,
@@ -62,6 +63,8 @@ export class BooksStore {
   readonly fileLinks = signal<TransactionFile[]>([]);
   readonly trips = signal<MileageLog[]>([]);
   readonly connections = signal<BankConnection[]>([]);
+  /** Statements matched against accounts, including undone ones. */
+  readonly reconciliations = signal<Reconciliation[]>([]);
   /** Every time the books were closed (and reopened), oldest first. */
   readonly closes = signal<PeriodClose[]>([]);
   /** Tax figures from the tax_parameters table. */
@@ -162,19 +165,21 @@ export class BooksStore {
       connections,
       prefs,
       closes,
-    ] =
-      await Promise.all([
-        this.backend.select('accounts', { business_id: businessId }),
-        this.backend.select('transactions', { business_id: businessId }),
-        this.backend.select('transaction_splits'),
-        this.backend.select('categorization_rules', { business_id: businessId }),
-        this.backend.select('files', { business_id: businessId }),
-        this.backend.select('transaction_files'),
-        this.backend.select('mileage_logs', { business_id: businessId }),
-        this.backend.select('bank_connections', { business_id: businessId }),
-        this.backend.select('category_preferences', { business_id: businessId }),
-        this.backend.select('period_closes', { business_id: businessId }),
-      ]);
+      recs,
+    ] = await Promise.all([
+      this.backend.select('accounts', { business_id: businessId }),
+      this.backend.select('transactions', { business_id: businessId }),
+      this.backend.select('transaction_splits'),
+      this.backend.select('categorization_rules', { business_id: businessId }),
+      this.backend.select('files', { business_id: businessId }),
+      this.backend.select('transaction_files'),
+      this.backend.select('mileage_logs', { business_id: businessId }),
+      this.backend.select('bank_connections', { business_id: businessId }),
+      this.backend.select('category_preferences', { business_id: businessId }),
+      this.backend.select('period_closes', { business_id: businessId }),
+      this.backend.select('reconciliations', { business_id: businessId }),
+    ]);
+    this.reconciliations.set(recs.sort((a, b) => a.created_at.localeCompare(b.created_at)));
     this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
     this.trips.set(trips);
@@ -213,6 +218,7 @@ export class BooksStore {
     this.fileLinks.set([]);
     this.trips.set([]);
     this.connections.set([]);
+    this.reconciliations.set([]);
     this.closes.set([]);
     this.loading = null;
   }
@@ -389,6 +395,38 @@ export class BooksStore {
 
   updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
     return this.backend.update('import_batches', id, patch);
+  }
+
+  // ------------------------------------------------------------ reconciliation
+
+  /** Reconciles the ticked transactions against a statement, then refreshes what changed. */
+  async reconcile(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    await this.backend.reconcileAccount(accountId, statementDate, endingBalance, transactionIds);
+    await this.refreshReconciliation(accountId);
+  }
+
+  /** Undoes the latest reconciliation of its account. */
+  async undoReconciliation(r: Reconciliation): Promise<void> {
+    await this.backend.undoReconciliation(r.id);
+    await this.refreshReconciliation(r.account_id);
+  }
+
+  private async refreshReconciliation(accountId: string): Promise<void> {
+    const b = this.requireBusiness();
+    const [txns, recs, [account]] = await Promise.all([
+      this.backend.select('transactions', { account_id: accountId }),
+      this.backend.select('reconciliations', { business_id: b.id }),
+      this.backend.select('accounts', { id: accountId }),
+    ]);
+    const byId = new Map(txns.map((t) => [t.id, t]));
+    this.transactions.update((list) => list.map((t) => byId.get(t.id) ?? t));
+    this.reconciliations.set(recs.sort((a, c) => a.created_at.localeCompare(c.created_at)));
+    this.accounts.update((list) => list.map((x) => (x.id === accountId ? account : x)));
   }
 
   // ------------------------------------------------------------ closed periods

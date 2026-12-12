@@ -30,6 +30,9 @@ import { Icon } from '../layout/icon';
               >
                 <td class="num">
                   {{ shortDate(t.txn_date) }}
+                  @if (t.status === 'reconciled') {
+                    <span class="pill ok" title="Matched to a bank statement">Reconciled</span>
+                  }
                   @if (store.isLocked(t)) {
                     <span
                       class="lock"

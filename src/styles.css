@@ -1011,6 +1011,29 @@ a.nav-btn {
   }
 }
 /* Locked (closed-month) marker and plain fieldsets used to disable a group of fields */
-.lock{display:inline-flex;margin-left:4px;color:var(--muted);vertical-align:middle}
-.lock svg{width:14px!important;height:14px!important}
-fieldset.plain{border:0;padding:0;margin:0;min-width:0;display:grid;gap:16px}
+.lock {
+  display: inline-flex;
+  margin-left: 4px;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.lock svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+fieldset.plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

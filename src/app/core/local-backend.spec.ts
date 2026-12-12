@@ -59,6 +59,55 @@ describe('LocalBackend', () => {
     await db.insert('transactions', [row]);
     await expect(db.insert('transactions', [row])).rejects.toThrow(/Duplicate/);
   });
+  describe('reconciliation', () => {
+    it('reconciles at a zero difference, protects cleared transactions and undoes the latest', async () => {
+      const [b] = await db.insert('businesses', [{ owner_id: 'u1', legal_name: 'TRTS LLC' }]);
+      const [a] = await db.insert('accounts', [
+        { business_id: b.id, name: 'Checking', type: 'checking', opening_balance: 1000 },
+      ]);
+      const mk = (txn_date: string, amount: number) => ({
+        business_id: b.id,
+        account_id: a.id,
+        txn_date,
+        amount,
+      });
+      const [t1, t2, t3] = await db.insert('transactions', [
+        mk('2026-08-02', -100.1),
+        mk('2026-08-15', 250),
+        mk('2026-09-03', -20),
+      ]);
+      await expect(
+        db.reconcileAccount(a.id, '2026-08-31', 1149.91, [t1.id, t2.id]),
+      ).rejects.toThrow(/difference/);
+      await expect(
+        db.reconcileAccount(a.id, '2026-08-31', 1129.9, [t1.id, t2.id, t3.id]),
+      ).rejects.toThrow(/not available/);
+      expect((await db.select('transactions')).every((t) => t.status === 'posted')).toBe(true);
+
+      await db.reconcileAccount(a.id, '2026-08-31', 1149.9, [t1.id, t2.id]);
+      const after = await db.select('transactions');
+      expect(after.filter((t) => t.status === 'reconciled')).toHaveLength(2);
+      expect((await db.select('accounts'))[0].last_reconciled_date).toBe('2026-08-31');
+      await expect(db.update('transactions', t1.id, { amount: -1 })).rejects.toThrow(/reconciled/);
+      await expect(db.update('transactions', t1.id, { deleted_at: 'now' })).rejects.toThrow(
+        /reconciled/,
+      );
+      await expect(db.update('transactions', t1.id, { memo: 'ok' })).resolves.toBeTruthy();
+      await expect(db.reconcileAccount(a.id, '2026-08-31', 1129.9, [t3.id])).rejects.toThrow(
+        /already reconciled/,
+      );
+
+      await db.reconcileAccount(a.id, '2026-09-30', 1129.9, [t3.id]);
+      const [first, second] = await db.select('reconciliations');
+      await expect(db.undoReconciliation(first.id)).rejects.toThrow(/latest/);
+      await db.undoReconciliation(second.id);
+      expect((await db.select('transactions', { id: t3.id }))[0].status).toBe('posted');
+      expect((await db.select('accounts'))[0].last_reconciled_date).toBe('2026-08-31');
+      await db.undoReconciliation(first.id);
+      expect((await db.select('accounts'))[0].last_reconciled_date).toBeNull();
+      await expect(db.update('transactions', t1.id, { amount: -1 })).resolves.toBeTruthy();
+    });
+  });
   describe('splits', () => {
     it('saves lines that add up, marks the transaction and removes them again', async () => {
       const [b] = await db.insert('businesses', [{ owner_id: 'u1', legal_name: 'TRTS LLC' }]);

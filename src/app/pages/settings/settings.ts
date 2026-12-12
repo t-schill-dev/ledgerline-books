@@ -281,6 +281,7 @@ export class Settings implements OnInit {
           transactions,
           categorization_rules: rules,
           files,
+          reconciliations: this.store.reconciliations(),
           transaction_splits: this.store.splits(),
           transaction_files: this.store.fileLinks(),
           import_batches: batches,

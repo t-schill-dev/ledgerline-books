@@ -1,6 +1,7 @@
 import { AuthUser, Backend, MfaEnrollment, MfaState } from './backend';
 import { today } from './format';
 import { TableName, Tables } from './models';
+import { reconcileProblem, summarize, latestReconciliation } from './reconcile';
 import { splitProblem, SplitLine } from './splits';
 import { closeProblem, isLocked, lockedMessage, reopenTarget } from './periods';
 import taxParameters from '../data/tax-parameters.generated.json';
@@ -41,6 +42,8 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     notes: null,
   }),
   transactions: () => ({
+    status: 'posted',
+    reconciliation_id: null,
     is_split: false,
     description_raw: null,
     payee_name: null,
@@ -180,8 +183,21 @@ export class LocalBackend implements Backend {
     const i = rows.findIndex((r) => r['id'] === id);
     if (i < 0) throw new Error(`${table} ${id} not found`);
     if (table === 'transactions') {
-      this.checkClosed(rows[i]);
-      this.checkClosed({ ...rows[i], ...(patch as Row) });
+      const old = rows[i];
+      const next = { ...old, ...(patch as Row) };
+      this.checkClosed(old);
+      this.checkClosed(next);
+      if (
+        old['status'] === 'reconciled' &&
+        next['status'] === 'reconciled' &&
+        (next['amount'] !== old['amount'] ||
+          next['txn_date'] !== old['txn_date'] ||
+          next['account_id'] !== old['account_id'] ||
+          (!old['deleted_at'] && next['deleted_at']))
+      )
+        throw new Error(
+          'This transaction is reconciled. Undo the reconciliation to change its amount, date or account, or to delete it',
+        );
     }
     if (table === 'businesses' && 'books_closed_through' in (patch as Row))
       throw new Error('Use close_period or reopen_period to change the closed date');
@@ -198,6 +214,95 @@ export class LocalBackend implements Backend {
     this.write(
       table,
       this.read(table).filter((r) => !matches(r, match as Row)),
+    );
+  }
+
+  async reconcileAccount(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    const account = this.read('accounts').find((a) => a['id'] === accountId);
+    if (!account) throw new Error('Account not found');
+    const txns = this.read('transactions') as unknown as Tables['transactions'][];
+    const ledger = txns.filter((t) => t.account_id === accountId && !t.deleted_at);
+    const ids = new Set(transactionIds);
+    const lastDone = latestReconciliation(
+      this.read('reconciliations') as unknown as Tables['reconciliations'][],
+      accountId,
+    )?.statement_date;
+    if (lastDone && statementDate <= lastDone)
+      throw new Error(`This account is already reconciled through ${lastDone}`);
+    const picked = ledger.filter(
+      (t) => ids.has(t.id) && t.status !== 'reconciled' && t.txn_date <= statementDate,
+    );
+    if (picked.length !== ids.size)
+      throw new Error('Some ticked transactions are not available to reconcile');
+    picked.forEach((t) => this.checkClosed(t as unknown as Row));
+    const all = this.read('reconciliations') as unknown as Tables['reconciliations'][];
+    const last = latestReconciliation(all, accountId)?.statement_date ?? null;
+    const endingCents = Math.round(endingBalance * 100);
+    const { differenceCents } = summarize(
+      account as unknown as Tables['accounts'],
+      ledger,
+      ids,
+      endingCents,
+    );
+    const problem = reconcileProblem({
+      statementDate,
+      endingCents,
+      differenceCents,
+      lastStatementDate: last,
+      today: today(),
+    });
+    if (problem) throw new Error(problem);
+    const rec = {
+      id: crypto.randomUUID(),
+      business_id: account['business_id'],
+      account_id: accountId,
+      statement_date: statementDate,
+      statement_ending_balance: endingBalance,
+      cleared_count: picked.length,
+      created_by: DEMO_USER.id,
+      created_at: new Date().toISOString(),
+      undone_at: null,
+    };
+    this.write('reconciliations', [...this.read('reconciliations'), rec]);
+    this.write(
+      'transactions',
+      this.read('transactions').map((t) =>
+        ids.has(t['id'] as string) ? { ...t, status: 'reconciled', reconciliation_id: rec.id } : t,
+      ),
+    );
+    this.patchAccount(accountId, { last_reconciled_date: statementDate });
+  }
+
+  async undoReconciliation(reconciliationId: string): Promise<void> {
+    const all = this.read('reconciliations') as unknown as Tables['reconciliations'][];
+    const rec = all.find((r) => r.id === reconciliationId);
+    if (!rec) throw new Error('Reconciliation not found');
+    if (rec.undone_at) throw new Error('This reconciliation was already undone');
+    if (latestReconciliation(all, rec.account_id)?.id !== rec.id)
+      throw new Error('Only the latest reconciliation can be undone');
+    this.write(
+      'transactions',
+      this.read('transactions').map((t) =>
+        t['reconciliation_id'] === rec.id ? { ...t, status: 'posted', reconciliation_id: null } : t,
+      ),
+    );
+    const now = new Date().toISOString();
+    const updated = all.map((r) => (r.id === rec.id ? { ...r, undone_at: now } : r));
+    this.write('reconciliations', updated as unknown as Row[]);
+    this.patchAccount(rec.account_id, {
+      last_reconciled_date: latestReconciliation(updated, rec.account_id)?.statement_date ?? null,
+    });
+  }
+
+  private patchAccount(id: string, patch: Row): void {
+    this.write(
+      'accounts',
+      this.read('accounts').map((a) => (a['id'] === id ? { ...a, ...patch } : a)),
     );
   }
 
