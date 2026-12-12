@@ -43,7 +43,13 @@ export class Dashboard {
   protected readonly subtitle = `Year to date, Jan 1 to ${longDate(this.asOf)}`;
 
   protected readonly totals = computed(() =>
-    yearTotals(this.store.ledger(), this.store.categories(), this.year, this.asOf),
+    yearTotals(
+      this.store.ledger(),
+      this.store.categories(),
+      this.year,
+      this.asOf,
+      this.store.splits(),
+    ),
   );
   protected readonly params = computed(() =>
     taxParams(this.store.taxParameters(), this.year, this.filing()),
@@ -79,6 +85,7 @@ export class Dashboard {
       this.store.files(),
       this.year,
       this.params().nec1099Threshold,
+      this.store.splits(),
     ).filter((v) => v.needsForm),
   );
   protected readonly necDue = necDueDate(this.store.taxParameters(), this.year);

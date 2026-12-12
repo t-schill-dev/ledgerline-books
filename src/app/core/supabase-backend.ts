@@ -2,6 +2,7 @@ import { APP_CONFIG } from './app-config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { AuthUser, Backend } from './backend';
 import { TableName, Tables } from './models';
+import { SplitLine } from './splits';
 
 const BUCKET = 'files';
 const PAGE = 1000;
@@ -100,6 +101,11 @@ export class SupabaseBackend implements Backend {
       .delete()
       .match(match as Record<string, unknown>);
     if (error) throw error;
+  }
+
+  async setSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
+    const { error } = await this.db.rpc('set_splits', { p_txn: transactionId, p_lines: lines });
+    if (error) throw new Error(error.message);
   }
 
   async uploadFile(path: string, file: Blob): Promise<void> {

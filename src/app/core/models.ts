@@ -106,8 +106,20 @@ export interface Transaction {
   suggestion_source: SuggestionSource | null;
   ai_reason: string | null;
   rule_id: Id | null;
+  /** True when the amount is divided across lines in transaction_splits. */
+  is_split: boolean;
   deleted_at: string | null;
   created_at: string;
+}
+
+/** One line of a split transaction. Lines add up to the transaction's amount, to the cent. */
+export interface TransactionSplit {
+  id: Id;
+  transaction_id: Id;
+  category_id: Id;
+  amount: number;
+  business_use_pct: number;
+  memo: string | null;
 }
 
 export interface CategorizationRule {
@@ -233,6 +245,7 @@ export interface Tables {
   categories: Category;
   category_preferences: CategoryPreference;
   transactions: Transaction;
+  transaction_splits: TransactionSplit;
   categorization_rules: CategorizationRule;
   files: FileRecord;
   transaction_files: TransactionFile;

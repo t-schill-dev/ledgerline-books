@@ -2,6 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthUser, BACKEND } from './backend';
 import { suggest } from './categorize';
 import { cents } from './format';
+import { SplitLine } from './splits';
 import { isGuest } from './guest';
 import {
   Account,
@@ -18,6 +19,7 @@ import {
   Profile,
   Transaction,
   TransactionFile,
+  TransactionSplit,
 } from './models';
 import { categoryForFolder, folderForCategory, retainUntil, sha256 } from './filing';
 import { clearActive, isIdle, markActive, readLastActive } from './activity';
@@ -47,6 +49,8 @@ export class BooksStore {
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
   );
   readonly transactions = signal<Transaction[]>([]);
+  /** Lines of split transactions. */
+  readonly splits = signal<TransactionSplit[]>([]);
   readonly rules = signal<CategorizationRule[]>([]);
   readonly files = signal<FileRecord[]>([]);
   readonly fileLinks = signal<TransactionFile[]>([]);
@@ -132,10 +136,11 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks, trips, connections, prefs] =
+    const [accounts, transactions, splits, rules, files, fileLinks, trips, connections, prefs] =
       await Promise.all([
         this.backend.select('accounts', { business_id: businessId }),
         this.backend.select('transactions', { business_id: businessId }),
+        this.backend.select('transaction_splits'),
         this.backend.select('categorization_rules', { business_id: businessId }),
         this.backend.select('files', { business_id: businessId }),
         this.backend.select('transaction_files'),
@@ -148,6 +153,8 @@ export class BooksStore {
     this.connections.set(connections);
     this.accounts.set(accounts);
     this.transactions.set(transactions);
+    const txnIds = new Set(transactions.map((t) => t.id));
+    this.splits.set(splits.filter((l) => txnIds.has(l.transaction_id)));
     this.rules.set(rules);
     this.files.set(files);
     const ids = new Set(files.map((f) => f.id));
@@ -171,6 +178,7 @@ export class BooksStore {
     this.categoryPrefs.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
+    this.splits.set([]);
     this.rules.set([]);
     this.files.set([]);
     this.fileLinks.set([]);
@@ -306,6 +314,28 @@ export class BooksStore {
     if (cat && t.business_use_pct === 100 && cat.default_business_use_pct !== 100)
       patch.business_use_pct = cat.default_business_use_pct;
     return this.updateTransaction(t.id, patch);
+  }
+
+  /** The split lines of a transaction, in the order they were saved. */
+  splitsFor(transactionId: string): TransactionSplit[] {
+    return this.splits().filter((l) => l.transaction_id === transactionId);
+  }
+
+  /**
+   * Saves the split lines of a transaction in one step (an empty list removes the split).
+   * The backend checks that the lines add up to the transaction to the cent.
+   */
+  async saveSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
+    await this.backend.setSplits(transactionId, lines);
+    const [txn] = await this.backend.select('transactions', { id: transactionId });
+    const fresh = await this.backend.select('transaction_splits', {
+      transaction_id: transactionId,
+    });
+    this.transactions.update((list) => list.map((x) => (x.id === transactionId ? txn : x)));
+    this.splits.update((list) => [
+      ...list.filter((l) => l.transaction_id !== transactionId),
+      ...fresh,
+    ]);
   }
 
   /** Transactions are kept for the retention period, so "delete" only hides them. */
@@ -546,9 +576,9 @@ export class BooksStore {
   /** How many transactions, rules and files point at a category. */
   categoryUsage(id: string): { transactions: number; rules: number; files: number } {
     return {
-      transactions: this.transactions().filter(
-        (t) => t.category_id === id || t.suggested_category_id === id,
-      ).length,
+      transactions:
+        this.transactions().filter((t) => t.category_id === id || t.suggested_category_id === id)
+          .length + this.splits().filter((l) => l.category_id === id).length,
       rules: this.rules().filter((r) => r.set_category_id === id).length,
       files: this.files().filter((f) => f.category_id === id).length,
     };

@@ -1,6 +1,6 @@
 import systemCategories from '../data/categories.generated.json';
 import taxRows from '../data/tax-parameters.generated.json';
-import { Category, TaxParameter, Transaction } from './models';
+import { Category, TaxParameter, Transaction, TransactionSplit } from './models';
 import {
   estimateTax,
   incomeTax,
@@ -113,5 +113,92 @@ describe('tax', () => {
   it('moves the 1099-NEC deadline off weekends', () => {
     expect(necDueDate(rows, 2026)).toBe('2027-02-01'); // Jan 31, 2027 is a Sunday
     expect(necDueDate(rows, 2024)).toBe('2025-01-31');
+  });
+  describe('split transactions', () => {
+    const line = (transaction_id: string, code: string, amount: number, use = 100) =>
+      ({
+        id: `${transaction_id}-${code}`,
+        transaction_id,
+        category_id: cat(code),
+        amount,
+        business_use_pct: use,
+        memo: null,
+      }) as TransactionSplit;
+    // One $200.10 store receipt: supplies, meals (50% limit) and a personal part at 0% business use.
+    const receipt = txn('2026-07-01', -200.1, 'uncategorized', { id: 'rcpt', is_split: true });
+    const splits = [
+      line('rcpt', 'supplies', -120.05),
+      line('rcpt', 'meals', -60.03),
+      line('rcpt', 'supplies', -20.02, 0),
+    ];
+    const books = [txn('2026-07-02', 1000, 'revenue'), receipt];
+
+    it('uses the lines, not the parent category, in year totals', () => {
+      const t = yearTotals(books, categories, 2026, undefined, splits);
+      expect(t.income).toBe(1000);
+      expect(t.expenses).toBeCloseTo(200.1, 10);
+      // 120.05 + 60.03 * 50% + 20.02 * 0%
+      expect(t.deductible).toBeCloseTo(120.05 + 30.015, 10);
+      expect(t.byCategory.map((r) => r.category.code).sort()).toEqual(['meals', 'supplies']);
+      const supplies = t.byCategory.find((r) => r.category.code === 'supplies')!;
+      expect(supplies.amount).toBeCloseTo(140.07, 10);
+      expect(t.byMonth[6].expenses).toBeCloseTo(200.1, 10);
+      expect(t.pending).toBe(0);
+    });
+
+    it('would miss the expense if the lines were ignored', () => {
+      expect(yearTotals(books, categories, 2026).expenses).toBe(0);
+    });
+
+    it('puts each line on its own Schedule C line', () => {
+      const s = scheduleC(books, categories, 2026, splits);
+      const line = (l: string) => s.lines.find((x) => x.line === l)?.amount;
+      const suppliesLine = categories.find((c) => c.code === 'supplies')!.schedule_c_line!;
+      const mealsLine = categories.find((c) => c.code === 'meals')!.schedule_c_line!;
+      expect(line(suppliesLine)).toBeCloseTo(120.05, 10);
+      expect(line(mealsLine)).toBeCloseTo(30.015, 10);
+      expect(s.netProfit).toBeCloseTo(1000 - 150.065, 10);
+    });
+
+    it('matches the same purchase entered as separate transactions', () => {
+      const separate = [
+        txn('2026-07-02', 1000, 'revenue'),
+        txn('2026-07-01', -120.05, 'supplies'),
+        txn('2026-07-01', -60.03, 'meals'),
+        txn('2026-07-01', -20.02, 'supplies', { business_use_pct: 0 }),
+      ];
+      const a = yearTotals(separate, categories, 2026);
+      const b = yearTotals(books, categories, 2026, undefined, splits);
+      expect(b.expenses).toBeCloseTo(a.expenses, 10);
+      expect(b.deductible).toBeCloseTo(a.deductible, 10);
+      expect(b.profit).toBeCloseTo(a.profit, 10);
+      expect(scheduleC(books, categories, 2026, splits).netProfit).toBeCloseTo(
+        scheduleC(separate, categories, 2026).netProfit,
+        10,
+      );
+    });
+
+    it('feeds the tax estimate through the profit', () => {
+      const p = taxParams(2026, 'single');
+      const opts = { params: p, asOf: '2026-12-31', otherIncome: 0, stateRate: 0 };
+      const est = estimateTax(yearTotals(books, categories, 2026, undefined, splits), opts);
+      const flat = estimateTax(yearTotals(books, categories, 2026), opts);
+      expect(est.projectedProfit).toBeCloseTo(1000 - 150.065, 6);
+      expect(est.projectedProfit).toBeLessThan(flat.projectedProfit);
+    });
+
+    it('counts split lines toward a 1099 vendor by line category', () => {
+      const bill = txn('2026-08-01', -900, 'uncategorized', {
+        id: 'bill',
+        is_split: true,
+        payee_name: 'Jordan Lee Design',
+      });
+      const lines = [line('bill', 'contract_labor', -600), line('bill', 'supplies', -300)];
+      const v = vendors1099([bill], categories, [], 2026, 600, lines);
+      expect(v).toHaveLength(1);
+      expect(v[0].paid).toBe(600);
+      expect(v[0].needsForm).toBe(true);
+      expect(vendors1099([bill], categories, [], 2026, 600, [])).toEqual([]);
+    });
   });
 });

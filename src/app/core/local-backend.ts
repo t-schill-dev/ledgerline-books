@@ -1,5 +1,6 @@
 import { AuthUser, Backend } from './backend';
 import { TableName, Tables } from './models';
+import { splitProblem, SplitLine } from './splits';
 import taxParameters from '../data/tax-parameters.generated.json';
 import systemCategories from '../data/categories.generated.json';
 
@@ -38,6 +39,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     notes: null,
   }),
   transactions: () => ({
+    is_split: false,
     description_raw: null,
     payee_name: null,
     category_id: null,
@@ -150,6 +152,48 @@ export class LocalBackend implements Backend {
     this.write(
       table,
       this.read(table).filter((r) => !matches(r, match as Row)),
+    );
+  }
+
+  async setSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
+    const txn = this.read('transactions').find((t) => t['id'] === transactionId);
+    if (!txn) throw new Error('Transaction not found');
+    const closed = this.read('businesses').find((b) => b['id'] === txn['business_id'])?.[
+      'books_closed_through'
+    ] as string | null | undefined;
+    if (closed && (txn['txn_date'] as string) <= closed)
+      throw new Error(
+        `Books are closed through ${closed}; reopen the period to change this transaction`,
+      );
+    if (lines.length) {
+      const problem = splitProblem(txn['amount'] as number, lines);
+      if (problem) throw new Error(problem);
+    }
+    const others = this.read('transaction_splits').filter(
+      (s) => s['transaction_id'] !== transactionId,
+    );
+    this.write('transaction_splits', [
+      ...others,
+      ...lines.map((l) => ({
+        id: crypto.randomUUID(),
+        transaction_id: transactionId,
+        category_id: l.category_id,
+        amount: l.amount,
+        business_use_pct: l.business_use_pct,
+        memo: l.memo?.trim() || null,
+      })),
+    ]);
+    this.write(
+      'transactions',
+      this.read('transactions').map((t) =>
+        t['id'] === transactionId
+          ? {
+              ...t,
+              is_split: lines.length > 0,
+              ...(lines.length ? { review_status: 'reviewed' } : {}),
+            }
+          : t,
+      ),
     );
   }
 

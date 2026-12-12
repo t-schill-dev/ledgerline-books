@@ -1,5 +1,6 @@
 import { InjectionToken } from '@angular/core';
 import { TableName, Tables } from './models';
+import { SplitLine } from './splits';
 
 export interface AuthUser {
   id: string;
@@ -28,6 +29,12 @@ export interface Backend {
   insert<T extends TableName>(table: T, rows: Partial<Tables[T]>[]): Promise<Tables[T][]>;
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<Tables[T]>;
   remove<T extends TableName>(table: T, match: Partial<Tables[T]>): Promise<void>;
+
+  /**
+   * Replaces all split lines of a transaction in one step and marks it split (and reviewed).
+   * An empty list removes the split. Throws a plain message when the lines do not add up.
+   */
+  setSplits(transactionId: string, lines: SplitLine[]): Promise<void>;
 
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */

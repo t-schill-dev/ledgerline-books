@@ -33,6 +33,10 @@ import { Transaction } from '../core/models';
                 <td class="hide-sm">
                   @if (t.review_status === 'needs_review') {
                     <span class="pill warn">Needs review</span>
+                  } @else if (t.is_split) {
+                    <span class="pill info"
+                      >Split · {{ store.splitsFor(t.id).length }} categories</span
+                    >
                   } @else {
                     {{ store.categoryName(t.category_id) }}
                     @if (t.business_use_pct < 100) {
