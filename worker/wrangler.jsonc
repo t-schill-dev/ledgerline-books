@@ -10,19 +10,20 @@
   "vars": {
     // Master switch. Nothing runs unless this is "true".
     "AI_ENABLED": "false",
-    // One switch per feature, each also needs the master switch and the business's own setting.
+    // One switch per feature. The Claude features also need the master switch and the business's
+    // own setting. The bank feed and the hub API do their own checks and only need their secrets.
     "FEATURE_CATEGORIZE": "false",
     "FEATURE_DOCUMENTS": "false",
-    "FEATURE_BANK_FEED": "false",
+    "FEATURE_BANK_FEED": "true",
     "FEATURE_MCP": "false",
     // Lets the TRTS hub read the books over HTTP with a read-only token the owner makes in Settings.
-    "FEATURE_HUB_API": "false",
+    "FEATURE_HUB_API": "true",
     // Where the Books app lives; the connector sends the owner there to approve a connection.
-    "APP_URL": "",
+    "APP_URL": "https://books.traumaresponsive-trainingsolutions.com",
     "MCP_RATE_LIMIT_PER_MINUTE": "60",
     "PLAID_ENV": "sandbox",
     // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
-    "ALLOWED_ORIGINS": "",
+    "ALLOWED_ORIGINS": "https://books.traumaresponsive-trainingsolutions.com",
     // Calls per minute per business, and the most transactions sent in one call.
     "RATE_LIMIT_PER_MINUTE": "6",
     "MAX_BATCH": "20"
