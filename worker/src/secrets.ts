@@ -1,6 +1,6 @@
 /**
  * Encrypts small secrets (bank access tokens) with AES-256-GCM before they are stored.
- * The key lives only in Cloudflare (TELLER_TOKEN_KEY). The connection id is bound in as
+ * The key lives only in Cloudflare (BANK_TOKEN_KEY). The connection id is bound in as
  * additional data, so a stored token cannot be moved to a different connection.
  */
 const enc = new TextEncoder();
@@ -17,7 +17,7 @@ function unb64(s: string): Uint8Array {
 
 async function importKey(keyB64: string | undefined): Promise<CryptoKey> {
   const raw = keyB64 ? unb64(keyB64) : new Uint8Array();
-  if (raw.length !== 32) throw new Error('TELLER_TOKEN_KEY must be 32 bytes, base64 encoded');
+  if (raw.length !== 32) throw new Error('BANK_TOKEN_KEY must be 32 bytes, base64 encoded');
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 

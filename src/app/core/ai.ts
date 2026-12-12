@@ -1,5 +1,5 @@
 import { Backend } from './backend';
-import { Enrollment } from './teller-connect';
+import { Enrollment } from './plaid-connect';
 
 /** One suggestion from Claude for a waiting transaction. */
 export interface AiSuggestion {
@@ -112,6 +112,16 @@ export class AiClient {
     });
   }
 
+  bankLinkToken(businessId: string, connectionId?: string): Promise<{ link_token: string }> {
+    return this.call('/v1/bank/link-token', {
+      method: 'POST',
+      body: JSON.stringify({
+        business_id: businessId,
+        ...(connectionId ? { connection_id: connectionId } : {}),
+      }),
+    });
+  }
+
   bankEnroll(
     businessId: string,
     e: Enrollment,
@@ -120,8 +130,7 @@ export class AiClient {
       method: 'POST',
       body: JSON.stringify({
         business_id: businessId,
-        access_token: e.accessToken,
-        enrollment_id: e.enrollmentId,
+        public_token: e.publicToken,
         institution_name: e.institution,
       }),
     });

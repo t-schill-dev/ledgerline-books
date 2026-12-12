@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AiClient, chunk } from './ai';
-import { Enrollment } from './teller-connect';
+import { Enrollment } from './plaid-connect';
 import { AuthUser, BACKEND, MfaState } from './backend';
 import { pickBusiness, roleIn } from './roles';
 import { suggest } from './categorize';
@@ -91,11 +91,8 @@ export class BooksStore {
   readonly aiAvailable = computed(
     () => !this.isDemo && !!environment.aiApiUrl && !!this.aiSettings()?.ai_enabled,
   );
-  /** Teller bank feed: the build knows the AI worker address and a Teller application id. */
-  readonly bankFeedConfigured =
-    this.backend.mode === 'supabase' && !!environment.aiApiUrl && !!environment.tellerApplicationId;
-  readonly tellerApplicationId = environment.tellerApplicationId;
-  readonly tellerEnvironment = environment.tellerEnvironment;
+  /** Plaid bank feed: the build knows the worker address (the Plaid keys live in the worker). */
+  readonly bankFeedConfigured = this.backend.mode === 'supabase' && !!environment.aiApiUrl;
   /** The AI worker is part of this build, so Settings can show the switch (off by default). */
   readonly aiConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
   /** Statements matched against accounts, including undone ones. */
@@ -793,7 +790,13 @@ export class BooksStore {
 
   // ------------------------------------------------------------ bank connections
 
-  /** Saves a finished Teller sign-in, then loads what the first sync brought in. */
+  /** A one-time token for Plaid's sign-in window; pass a connection to sign in to it again. */
+  async bankLinkToken(c?: BankConnection): Promise<string> {
+    const b = this.requireBusiness();
+    return (await this.aiClient().bankLinkToken(b.id, c?.id)).link_token;
+  }
+
+  /** Saves a finished Plaid sign-in, then loads what the first sync brought in. */
   async connectBank(e: Enrollment): Promise<{ inserted: number; error?: string }> {
     const b = this.requireBusiness();
     const r = await this.aiClient().bankEnroll(b.id, e);

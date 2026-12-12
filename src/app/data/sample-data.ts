@@ -202,8 +202,8 @@ async function sampleConnections(
     ],
   ];
   for (const [name, accounts, fields] of feeds) {
-    const c = await store.addConnection({ provider: 'teller', institution_name: name, ...fields });
+    const c = await store.addConnection({ provider: 'plaid', institution_name: name, ...fields });
     for (const a of accounts)
-      await store.updateAccount(a.id, { bank_connection_id: c.id, source: 'teller' });
+      await store.updateAccount(a.id, { bank_connection_id: c.id, source: 'plaid' });
   }
 }

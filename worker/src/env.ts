@@ -10,16 +10,15 @@ export interface Env {
   FEATURE_CATEGORIZE?: string;
   FEATURE_DOCUMENTS?: string;
   FEATURE_BANK_FEED?: string;
-  /** sandbox, development or production. Anything but sandbox needs the TELLER_MTLS binding. */
-  TELLER_ENVIRONMENT?: string;
-  /** Teller signing secret for webhooks (secret). */
-  TELLER_WEBHOOK_SECRET?: string;
+  /** Plaid keys from the Plaid dashboard (secrets). */
+  PLAID_CLIENT_ID?: string;
+  PLAID_SECRET?: string;
+  /** sandbox (fake banks) or production (real banks, including the free Trial plan). */
+  PLAID_ENV?: string;
   /** 32 random bytes, base64. Encrypts bank access tokens before they are stored (secret). */
-  TELLER_TOKEN_KEY?: string;
+  BANK_TOKEN_KEY?: string;
   /** Needed by the webhook, which has no signed-in user, and to store encrypted tokens (secret). */
   SUPABASE_SERVICE_ROLE_KEY?: string;
-  /** Client certificate binding for Teller's mutual TLS (see docs/claude-features.md). */
-  TELLER_MTLS?: { fetch: typeof fetch };
   BANK_FIRST_SYNC_DAYS?: string;
   FEATURE_MCP?: string;
   /** Random secret that signs sign-in requests and one-time codes for the connector (secret). */

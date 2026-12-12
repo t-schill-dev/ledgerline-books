@@ -18,18 +18,16 @@
     // Where the Books app lives; the connector sends the owner there to approve a connection.
     "APP_URL": "",
     "MCP_RATE_LIMIT_PER_MINUTE": "60",
-    "TELLER_ENVIRONMENT": "sandbox",
+    "PLAID_ENV": "sandbox",
     // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
     "ALLOWED_ORIGINS": "",
     // Calls per minute per business, and the most transactions sent in one call.
     "RATE_LIMIT_PER_MINUTE": "6",
     "MAX_BATCH": "20"
   }
-  // Bank feed (Teller) outside the sandbox needs a client certificate. Upload it, then add:
-  //   "mtls_certificates": [{ "binding": "TELLER_MTLS", "certificate_id": "<id from wrangler mtls-certificate upload>" }]
-  // (a placeholder id would break deploys, so it is not included here)
   // Secrets are not stored here. Set them with `npx wrangler secret put <NAME>`:
   //   ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
-  // Bank feed only: SUPABASE_SERVICE_ROLE_KEY, TELLER_WEBHOOK_SECRET, TELLER_TOKEN_KEY
+  // Bank feed only (Plaid): SUPABASE_SERVICE_ROLE_KEY, PLAID_CLIENT_ID, PLAID_SECRET, BANK_TOKEN_KEY
+  // PLAID_ENV above is "sandbox" (fake banks) or "production" (real banks).
   // claude.ai connector only: SUPABASE_SERVICE_ROLE_KEY, MCP_SIGNING_SECRET
 }

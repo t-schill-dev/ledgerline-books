@@ -15,7 +15,7 @@
 
 What the policy allows, and why:
 
-- `script-src 'self' https://cdn.teller.io`: the build has no inline scripts (`inlineCritical` is off in `angular.json`; otherwise Angular adds one). The Teller host is only used when the optional bank feed is turned on. `frame-src` also allows teller.io for its sign-in window.
+- `script-src 'self' https://cdn.plaid.com`: the build has no inline scripts (`inlineCritical` is off in `angular.json`; otherwise Angular adds one). The Plaid host is only used when the optional bank feed is turned on. `frame-src` also allows cdn.plaid.com for its sign-in window.
 - `style-src 'self' 'unsafe-inline'`: Angular adds component styles to the page as it runs, and the build inlines the web font CSS. Google Fonts CSS is also allowed in case a build cannot inline it.
 - `font-src https://fonts.gstatic.com`: the three web fonts.
 - `connect-src`, `img-src`, `frame-src`: the Supabase project (data, sign-in, receipt previews), plus `blob:` for local previews and downloads.

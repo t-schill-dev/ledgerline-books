@@ -1,6 +1,6 @@
 import { Env } from '../src/env';
 import { createHandler } from '../src/index';
-import { TellerAccount, TellerApi, TellerError, TellerTransaction } from '../src/teller';
+import { PlaidAccount, PlaidApi, PlaidError, PlaidTransaction } from '../src/plaid';
 
 type Row = Record<string, unknown>;
 
@@ -28,9 +28,7 @@ export class MemoryDb {
     const headers = new Headers(init?.headers);
     this.log.push({ method, table, key: headers.get('apikey') });
     const rows = (this.tables[table] ??= []);
-    const filters = [...url.searchParams.entries()].filter(
-      ([k]) => !['select', 'on_conflict', 'limit'].includes(k),
-    );
+    const filters = [...url.searchParams.entries()].filter(([k]) => !['select', 'on_conflict', 'limit'].includes(k));
     const match = (r: Row) =>
       filters.every(([k, v]) => {
         if (v.startsWith('eq.')) return String(r[k]) === v.slice(3);
@@ -59,16 +57,22 @@ export class MemoryDb {
       const cols = (url.searchParams.get('on_conflict') ?? '').split(',').filter(Boolean);
       const added: Row[] = [];
       for (const r of incoming) {
-        const existing = cols.length
-          ? rows.find((e) => cols.every((c) => e[c] === r[c]))
-          : undefined;
+        const existing = cols.length ? rows.find((e) => cols.every((c) => e[c] === r[c])) : undefined;
         if (existing) {
           if (prefer.includes('merge-duplicates')) Object.assign(existing, r);
           continue;
         }
-        if (table === 'mcp_tokens' && rows.some((e) => e['token_hash'] === r['token_hash'] || e['code_hash'] === r['code_hash']))
+        if (
+          table === 'mcp_tokens' &&
+          rows.some((e) => e['token_hash'] === r['token_hash'] || e['code_hash'] === r['code_hash'])
+        )
           return new Response(null, { status: 409 });
-        const row = { created_at: this.now.toISOString(), ...(table === 'accounts' ? { is_active: true } : {}), id: `00000000-0000-4000-8000-${String(++this.n).padStart(12, '0')}`, ...r };
+        const row = {
+          created_at: this.now.toISOString(),
+          ...(table === 'accounts' ? { is_active: true } : {}),
+          id: `00000000-0000-4000-8000-${String(++this.n).padStart(12, '0')}`,
+          ...r,
+        };
         rows.push(row);
         added.push(row);
       }
@@ -85,55 +89,104 @@ export const ENV_BANK: Env = {
   SUPABASE_ANON_KEY: 'anon',
   SUPABASE_SERVICE_ROLE_KEY: 'service-role',
   FEATURE_BANK_FEED: 'true',
-  TELLER_ENVIRONMENT: 'sandbox',
-  TELLER_WEBHOOK_SECRET: 'whsec_test',
+  PLAID_CLIENT_ID: 'client-id',
+  PLAID_SECRET: 'plaid-secret',
+  PLAID_ENV: 'sandbox',
   // 32 bytes of 0x01, base64
-  TELLER_TOKEN_KEY: btoa(String.fromCharCode(...new Array(32).fill(1))),
+  BANK_TOKEN_KEY: btoa(String.fromCharCode(...new Array(32).fill(1))),
   ALLOWED_ORIGINS: '',
 };
 
-export function fakeTeller(opts: {
-  accounts: TellerAccount[];
-  txns: Record<string, TellerTransaction[]>;
-  failWith?: number;
+/** A key pair standing in for the one Plaid signs webhooks with. */
+const signingKeys = crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+  'sign',
+  'verify',
+]) as Promise<CryptoKeyPair>;
+
+export function fakePlaid(opts: {
+  accounts: PlaidAccount[];
+  txns: PlaidTransaction[];
+  failWith?: { status: number; code: string };
+  itemId?: string;
 }) {
-  const calls: { fn: string; token: string; q?: unknown }[] = [];
-  const api: TellerApi = {
-    async listAccounts(token) {
-      calls.push({ fn: 'listAccounts', token });
-      if (opts.failWith) throw new TellerError(opts.failWith);
+  const calls: { fn: string; token?: string; q?: unknown }[] = [];
+  const fail = () => {
+    if (opts.failWith) throw new PlaidError(opts.failWith.status, opts.failWith.code);
+  };
+  const api: PlaidApi = {
+    async linkToken(o) {
+      calls.push({ fn: 'linkToken', token: o.accessToken, q: o });
+      fail();
+      return o.accessToken ? 'link-sandbox-update' : 'link-sandbox-new';
+    },
+    async exchange(publicToken) {
+      calls.push({ fn: 'exchange', token: publicToken });
+      fail();
+      return { accessToken: 'access-sandbox-abc123', itemId: opts.itemId ?? 'item_1abcdef' };
+    },
+    async accounts(token) {
+      calls.push({ fn: 'accounts', token });
+      fail();
       return opts.accounts;
     },
-    async listTransactions(token, id, q) {
-      calls.push({ fn: 'listTransactions', token, q });
-      if (opts.failWith) throw new TellerError(opts.failWith);
-      const all = opts.txns[id] ?? [];
-      const start = q.from_id ? all.findIndex((t) => t.id === q.from_id) + 1 : 0;
-      return all.slice(start, start + q.count);
+    async transactions(token, q) {
+      calls.push({ fn: 'transactions', token, q });
+      fail();
+      return {
+        transactions: opts.txns.slice(q.offset, q.offset + q.count),
+        total: opts.txns.length,
+      };
+    },
+    async webhookKey() {
+      const jwk = (await crypto.subtle.exportKey('jwk', (await signingKeys).publicKey)) as JsonWebKey;
+      return jwk;
     },
   };
   return { api, calls };
 }
 
-export function bankApp(env: Env, db: MemoryDb, teller: TellerApi, now: Date) {
+const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** A Plaid-Verification header for this body, made the way Plaid makes it. */
+export async function plaidSignature(body: string, iat: number, tamper?: 'body'): Promise<string> {
+  const hash = [
+    ...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tamper ? body + ' ' : body))),
+  ]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const head = enc({ alg: 'ES256', kid: 'kid-1', typ: 'JWT' });
+  const payload = enc({ iat, request_body_sha256: hash });
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      (await signingKeys).privateKey,
+      new TextEncoder().encode(`${head}.${payload}`),
+    ),
+  );
+  const s = btoa(String.fromCharCode(...sig))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `${head}.${payload}.${s}`;
+}
+
+export function bankApp(env: Env, db: MemoryDb, plaid: PlaidApi, now: Date) {
   db.now = now;
   const handle = createHandler(() => ({
     verify: async (t) => {
       if (t !== 'good-token') throw new Error('bad');
       return { sub: '11111111-1111-4111-8111-111111111111' };
     },
-    claude: { complete: async () => { throw new Error('Claude must not be called'); } },
+    claude: {
+      complete: async () => {
+        throw new Error('Claude must not be called');
+      },
+    },
     fetch: db.fetch,
-    teller,
+    plaid,
     now: () => now,
   }));
   type Res = Omit<Response, 'json'> & { json(): Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   return (path: string, init: RequestInit = {}): Promise<Res> =>
     handle(new Request(`https://ai.example.test${path}`, init), env);
-}
-
-export async function sign(secret: string, t: number, body: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${body}`)));
-  return `t=${t},v1=${[...sig].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { summarize } from '../src/mcp';
 import { pkceChallenge, sha256Hex } from '../src/signing';
 import { Env } from '../src/env';
-import { bankApp, ENV_BANK, fakeTeller, MemoryDb } from './bankfake';
+import { bankApp, ENV_BANK, fakePlaid, MemoryDb } from './bankfake';
 
 const BIZ = 'aaaaaaaa-0000-4000-8000-000000000001';
 const OTHER_BIZ = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -36,8 +36,8 @@ function setup(env: Env = ENV) {
     txn(T_REVIEWED, { review_status: 'reviewed', category_id: CAT, amount: 100.1 }),
     txn(T_OTHER, { business_id: OTHER_BIZ }),
   );
-  const teller = fakeTeller({ accounts: [], txns: {} });
-  return { db, app: bankApp(env, db, teller.api, NOW) };
+  const plaid = fakePlaid({ accounts: [], txns: [] });
+  return { db, app: bankApp(env, db, plaid.api, NOW) };
 }
 type App = ReturnType<typeof setup>['app'];
 
@@ -193,7 +193,7 @@ describe('sign-in flow', () => {
     const auth = await app(`/oauth/authorize?response_type=code&redirect_uri=${encodeURIComponent(REDIRECT)}&code_challenge=${await pkceChallenge(verifier)}&code_challenge_method=S256`);
     const request = new URL(auth.headers.get('location')!).searchParams.get('request');
     const code = new URL((await (await app('/oauth/approve', jpost({ request, business_id: BIZ }, 'good-token'))).json()).redirect).searchParams.get('code')!;
-    const late = bankApp(ENV, db, fakeTeller({ accounts: [], txns: {} }).api, new Date(NOW.getTime() + 120_000));
+    const late = bankApp(ENV, db, fakePlaid({ accounts: [], txns: [] }).api, new Date(NOW.getTime() + 120_000));
     expect((await late('/oauth/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: REDIRECT }))).status).toBe(400);
   });
 });
