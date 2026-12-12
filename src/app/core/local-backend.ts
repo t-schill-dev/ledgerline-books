@@ -43,6 +43,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     category_id: null,
     business_use_pct: 100,
     memo: null,
+    status: 'posted',
     review_status: 'needs_review',
     source: 'manual',
     external_id: null,

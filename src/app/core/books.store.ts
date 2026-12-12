@@ -9,6 +9,7 @@ import { isGuest } from './guest';
 import {
   Account,
   AiSettings,
+  McpToken,
   BankConnection,
   Business,
   CategorizationRule,
@@ -58,6 +59,11 @@ export class BooksStore {
   readonly connections = signal<BankConnection[]>([]);
   /** Claude switch and monthly cap for this business; null until saved once. */
   readonly aiSettings = signal<AiSettings | null>(null);
+  /** Connections the owner approved for claude.ai. */
+  readonly mcpTokens = signal<McpToken[]>([]);
+  /** The claude.ai connector can be offered: the build knows the worker address. */
+  readonly mcpConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
+  readonly mcpUrl = environment.aiApiUrl ? `${environment.aiApiUrl}/mcp` : '';
   /** Claude help is only offered when the build knows the AI worker and the owner turned it on. */
   readonly aiAvailable = computed(
     () => !this.isDemo && !!environment.aiApiUrl && !!this.aiSettings()?.ai_enabled,
@@ -78,16 +84,21 @@ export class BooksStore {
   /** Set when the session was ended for inactivity, so Login can say why. */
   readonly signedOutIdle = signal(false);
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
-  /** Transactions that are not deleted, newest first. */
-  readonly ledger = computed(() =>
+  /** Transactions that are not deleted, newest first (includes ones still pending approval). */
+  private readonly live = computed(() =>
     this.transactions()
       .filter((t) => !t.deleted_at)
       .sort(
         (a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at),
       ),
   );
+  /**
+   * The books: everything live except transactions still pending approval (those the claude.ai
+   * connector proposed). Reports, totals and the tax estimate all read this.
+   */
+  readonly ledger = computed(() => this.live().filter((t) => t.status !== 'pending'));
   readonly reviewQueue = computed(() =>
-    this.ledger().filter((t) => t.review_status === 'needs_review'),
+    this.live().filter((t) => t.review_status === 'needs_review'),
   );
   readonly categoryByCode = computed(
     () =>
@@ -170,6 +181,11 @@ export class BooksStore {
     const ids = new Set(files.map((f) => f.id));
     this.fileLinks.set(fileLinks.filter((l) => ids.has(l.file_id)));
     // Optional feature: a database without the AI table yet must not break loading.
+    this.mcpTokens.set(
+      await this.backend
+        .select('mcp_tokens', { business_id: businessId })
+        .catch(() => [] as McpToken[]),
+    );
     this.aiSettings.set(
       await this.backend
         .select('ai_settings', { business_id: businessId })
@@ -201,6 +217,7 @@ export class BooksStore {
     this.trips.set([]);
     this.connections.set([]);
     this.aiSettings.set(null);
+    this.mcpTokens.set([]);
     this.loading = null;
   }
 
@@ -328,6 +345,8 @@ export class BooksStore {
       this.categoryByCode().get('uncategorized')!.id;
     const cat = this.categoryById().get(category_id);
     const patch: Partial<Transaction> = { category_id, review_status: 'reviewed' };
+    // Accepting is the owner's approval of something Claude proposed through the connector.
+    if (t.status === 'pending') patch.status = 'posted';
     if (cat && t.business_use_pct === 100 && cat.default_business_use_pct !== 100)
       patch.business_use_pct = cat.default_business_use_pct;
     return this.updateTransaction(t.id, patch);
@@ -593,6 +612,21 @@ export class BooksStore {
       ? await this.backend.update('ai_settings', current.id, patch)
       : (await this.backend.insert('ai_settings', [{ business_id: b.id, ...patch }]))[0];
     this.aiSettings.set(saved);
+  }
+
+  /** Asks the worker to finish a claude.ai sign-in. Returns the address to send the browser to. */
+  approveConnector(
+    request: string,
+    businessId: string,
+    scope: 'read' | 'read_write',
+    deny = false,
+  ) {
+    return this.aiClient().approveConnector({ request, business_id: businessId, scope, deny });
+  }
+
+  async revokeConnector(id: string): Promise<void> {
+    const t = await this.backend.update('mcp_tokens', id, { revoked_at: new Date().toISOString() });
+    this.mcpTokens.update((l) => l.map((x) => (x.id === id ? t : x)));
   }
 
   aiUsage() {

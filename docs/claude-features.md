@@ -112,6 +112,38 @@ Without the binding the worker answers "not set up" for any environment other th
 - Transfers between your own accounts are not matched up, and only the first 90 days are read on connection.
 - Not tested against Teller's live or sandbox servers: the tests use a fake Teller.
 
+## claude.ai connector (MCP)
+
+Lets the owner ask Claude on claude.ai about the books (and have Claude suggest or propose changes). The worker is a remote MCP server at `https://<worker address>/mcp`. Off by default.
+
+**What Claude can do**
+- Read tools: `list_transactions`, `review_queue`, `list_categories`, `list_accounts`, `summary` (money in, out, net and totals by category, summed in whole cents).
+- Write tools, only for a connection the owner approved as "Read and suggest": `suggest_category` (adds a suggestion to a waiting transaction) and `add_transaction`.
+- There is **no** tool to post, edit, categorize for real, approve or delete.
+
+**Approval stays in the app**
+- A transaction added through the connector is saved with `source = 'mcp'`, `status = 'pending'`, `review_status = 'needs_review'`. A database trigger forces those values (migration 11), so it holds even if the worker had a bug.
+- Pending rows do not count in reports, totals or the tax estimate. They appear in the Review page marked "Added through Claude", and become real only when the owner accepts them there.
+- The connector's database role can only add `ai_category_id`, `ai_confidence` and `ai_reason`, and only on a transaction that is still waiting. Anything else is refused by the database.
+- Every call, including refused ones, is logged in `ai_interactions` with `channel = 'mcp'`, the tool name, and the ids it changed.
+- A limit of `MCP_RATE_LIMIT_PER_MINUTE` calls per minute per business (default 60).
+
+**How sign-in works (honest version).** claude.ai custom connectors sign in with OAuth, so the worker contains a small OAuth 2.1 server (PKCE, no client secret, redirect addresses limited to claude.ai's). It is not Supabase's OAuth server. The flow: claude.ai sends the owner's browser to the worker, which sends them to the Books page `/connect-claude`. The owner must already be signed in to Books (with their normal login), chooses read only or read and suggest, and presses Allow. The worker then issues a one-time code (valid 60 seconds, usable once) that claude.ai trades for an access token. Only a hash of the token is stored (`mcp_tokens`). Tokens last 90 days, can be removed any time in Settings → Claude connector, and there are no refresh tokens: after 90 days Claude asks to connect again.
+- If the owner is signed out when claude.ai sends them to Books, they land on the sign-in page and then the dashboard. They need to start the connection again from Claude. (Not smoothed over yet.)
+- The access token is a bearer token. Anyone who gets it can use the permissions it was given until it is removed. That is why write access only creates proposals.
+- The `/mcp` address and the sign-in addresses are public on the internet; they refuse everything without a valid token or code.
+
+**Not verified against claude.ai.** The OAuth and MCP behavior follows the published specifications and Anthropic's documented redirect address (`https://claude.ai/api/mcp/auth_callback`), and is covered by tests that act as claude.ai would. It has not been tried with a real claude.ai account. Expect to adjust on first connection. The server is stateless JSON over POST (no streaming), which the MCP spec allows.
+
+**How to switch it on**
+1. Apply migrations `20261212000010_mcp_tokens.sql` and `20261212000011_mcp_transaction_guard.sql`.
+2. Secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `MCP_SIGNING_SECRET` (`openssl rand -base64 48`).
+3. In `worker/wrangler.jsonc` set `FEATURE_MCP` to `"true"`, `APP_URL` to the Books address and `ALLOWED_ORIGINS` to the same; deploy.
+4. Build the app with `AI_API_URL`. Settings then shows "Claude connector" with the address to paste.
+5. In claude.ai: Settings, Connectors, Add custom connector, paste the address. Custom connectors may need a paid Claude plan: check your plan.
+
+Cost: the connector itself calls no paid API from the worker (Claude on claude.ai does the thinking, billed to the owner's Claude plan). It does use Cloudflare Workers requests and Supabase reads.
+
 ## Model notes
 
 - Haiku 5.5 and Sonnet 5.5 are called through the official Anthropic SDK with a fixed JSON format and `effort: low`.

@@ -3,6 +3,8 @@ import { anthropicClient, ClaudeClient } from './claude';
 import { disconnect, enroll, syncNow, webhook } from './bankfeed';
 import { categorize, Deps } from './categorize';
 import { readDocument } from './documents';
+import { authenticateMcp, handleRpc } from './mcp';
+import { approve, authorize, authServerMetadata, oauthError, protectedResourceMetadata, register, token } from './oauth';
 import { Db } from './db';
 import { Env, flag } from './env';
 import { errorResponse, HttpError, json } from './errors';
@@ -59,6 +61,56 @@ export function createHandler(make: (env: Env) => Services) {
         return json(out, 200, cors);
       }
 
+      // ---- claude.ai connector (OAuth 2.1 with PKCE, then JSON-RPC over HTTP). Off unless FEATURE_MCP.
+      if (url.pathname.startsWith('/.well-known/oauth-protected-resource') && request.method === 'GET')
+        return json(protectedResourceMetadata(request), 200, cors);
+      if (url.pathname === '/.well-known/oauth-authorization-server' && request.method === 'GET')
+        return json(authServerMetadata(request), 200, cors);
+      if (url.pathname === '/oauth/register' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        try {
+          return json(await register(env, body), 201, cors);
+        } catch (e) {
+          if (e instanceof HttpError) return oauthError(e);
+          throw e;
+        }
+      }
+      if (url.pathname === '/oauth/authorize' && request.method === 'GET') return await authorize(env, request, svc.now());
+      if (url.pathname === '/oauth/token' && request.method === 'POST') {
+        try {
+          const form = new URLSearchParams(await request.text());
+          return json(await token(env, serviceDb(), svc.now(), form), 200, cors);
+        } catch (e) {
+          if (e instanceof HttpError) return oauthError(e);
+          throw e;
+        }
+      }
+      if (url.pathname === '/mcp') {
+        if (request.method !== 'POST')
+          return json({ error: { code: 'method_not_allowed', message: 'Use POST.' } }, 405, { allow: 'POST' });
+        const db2 = serviceDb();
+        let session;
+        try {
+          session = await authenticateMcp(env, db2, request, svc.now());
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 401)
+            return json({ error: { code: e.code, message: e.message } }, 401, {
+              'www-authenticate': `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource"`,
+            });
+          throw e;
+        }
+        const payload = await request.json().catch(() => null);
+        if (!payload) return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+        const batch = Array.isArray(payload);
+        const replies = [];
+        for (const m of batch ? payload : [payload]) {
+          const r = await handleRpc(env, db2, session, m, svc.now());
+          if (r) replies.push(r);
+        }
+        if (!replies.length) return new Response(null, { status: 202 });
+        return json(batch ? replies : replies[0], 200);
+      }
+
       const caller = await authenticate(request, svc.verify);
       const db = new Db(env, caller.token, svc.fetch);
       const deps: Deps = { claude: svc.claude, now: svc.now };
@@ -86,6 +138,7 @@ export function createHandler(make: (env: Env) => Services) {
             categorize: flag(env.FEATURE_CATEGORIZE),
             documents: flag(env.FEATURE_DOCUMENTS),
             bank_feed: flag(env.FEATURE_BANK_FEED),
+            mcp: flag(env.FEATURE_MCP),
             spent_cents: usage.spentCents,
             cap_cents: cap,
           },
@@ -104,6 +157,10 @@ export function createHandler(make: (env: Env) => Services) {
           throw new HttpError(413, 'too_big', 'That file is too big.');
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         return json(await readDocument(env, db, deps, caller, body), 200, cors);
+      }
+      if (url.pathname === '/oauth/approve' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(await approve(env, db, caller, svc.now(), body), 200, cors);
       }
       if (url.pathname === '/v1/bank/enroll' && request.method === 'POST') {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;

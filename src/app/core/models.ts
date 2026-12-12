@@ -98,6 +98,7 @@ export interface Transaction {
   category_id: Id | null;
   business_use_pct: number;
   memo: string | null;
+  status: 'pending' | 'posted' | 'reconciled';
   review_status: ReviewStatus;
   source: 'bank_feed' | 'upload' | 'manual' | 'mcp';
   external_id: string | null;
@@ -192,6 +193,18 @@ export interface AiSettings {
   updated_at: string;
 }
 
+/** A claude.ai connection the owner approved. The token itself is never shown or stored. */
+export interface McpToken {
+  id: Id;
+  business_id: Id;
+  scope: 'read' | 'read_write';
+  client_name: string | null;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
 /** One run of the database backup job (written by the job, read-only in the app). */
 export interface Backup {
   id: Id;
@@ -255,6 +268,7 @@ export interface Tables {
   mileage_logs: MileageLog;
   backups: Backup;
   ai_settings: AiSettings;
+  mcp_tokens: McpToken;
   tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;

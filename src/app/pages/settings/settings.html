@@ -284,6 +284,9 @@
   @if (store.aiConfigured) {
     <app-ai-panel class="panel" style="grid-column: 1/-1" />
   }
+  @if (store.mcpConfigured) {
+    <app-connector-panel class="panel" style="grid-column: 1/-1" />
+  }
 
   <div class="panel" style="grid-column: 1/-1">
     <div class="panel-h">

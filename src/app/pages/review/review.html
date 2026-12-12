@@ -50,6 +50,9 @@
           <span>
             <b>{{ pick(t) ? store.categoryName(pick(t)) : 'Needs a category' }}</b> ·
             {{ sourceLabel(t) }}
+            @if (t.source === 'mcp') {
+              <span class="pill info">Added through Claude</span>
+            }
             @if (t.rule_id && !picks()[t.id]) {
               <span class="pill info">Rule</span>
             }
