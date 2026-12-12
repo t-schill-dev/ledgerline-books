@@ -16,6 +16,7 @@ const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
 const ENV = {
   ...ENV_BANK,
   FEATURE_MCP: 'true',
+  MCP_ALLOWED_REDIRECTS: 'https://claude.ai/api/mcp/auth_callback',
   APP_URL: 'https://books.example.test',
   MCP_SIGNING_SECRET: 'a-long-random-signing-secret-for-tests',
   MCP_RATE_LIMIT_PER_MINUTE: '5',

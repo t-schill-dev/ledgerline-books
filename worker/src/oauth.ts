@@ -4,10 +4,6 @@ import { Env, flag } from './env';
 import { HttpError, json } from './errors';
 import { pkceChallenge, randomToken, sha256Hex, signToken, verifyToken } from './signing';
 
-const DEFAULT_REDIRECTS = [
-  'https://claude.ai/api/mcp/auth_callback',
-  'https://claude.com/api/mcp/auth_callback',
-];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REQUEST_TTL = 600; // seconds the owner has to approve
 const CODE_TTL = 60;
@@ -24,7 +20,7 @@ export function assertMcpOn(env: Env): string {
 
 function allowedRedirects(env: Env): string[] {
   const list = (env.MCP_ALLOWED_REDIRECTS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  return list.length ? list : DEFAULT_REDIRECTS;
+  return list; // empty = no redirect is allowed, until the owner sets MCP_ALLOWED_REDIRECTS
 }
 
 export function origin(request: Request): string {
