@@ -1,4 +1,4 @@
-import { AiClient, chunk, confidenceLabel } from './ai';
+import { AiClient, chunk, confidenceLabel, documentProblem, toBase64 } from './ai';
 
 function client(res: Response | Error, token: string | null = 'tok') {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -50,5 +50,35 @@ describe('helpers', () => {
   it('labels confidence', () => {
     expect(confidenceLabel(0.934)).toBe('93% sure');
     expect(confidenceLabel(null)).toBe('');
+  });
+});
+
+describe('documents', () => {
+  it('accepts photos and PDFs within the size limits', () => {
+    expect(documentProblem({ type: 'image/png', size: 4_000_000 })).toBeNull();
+    expect(documentProblem({ type: 'application/pdf', size: 9_000_000 })).toBeNull();
+  });
+  it('rejects other types and big files in plain words', () => {
+    expect(documentProblem({ type: 'text/csv', size: 10 })).toContain('photo');
+    expect(documentProblem({ type: 'image/png', size: 5_000_001 })).toContain('5 MB');
+    expect(documentProblem({ type: 'application/pdf', size: 10_000_001 })).toContain('10 MB');
+  });
+  it('encodes files as base64', async () => {
+    expect(await toBase64(new Blob(['hello']))).toBe('aGVsbG8=');
+    const big = new Blob([new Uint8Array(100_000).fill(65)]);
+    expect((await toBase64(big)).length).toBe(Math.ceil(100_000 / 3) * 4);
+  });
+  it('sends the file type and contents to the worker', async () => {
+    let sent: Record<string, unknown> = {};
+    const ai = new AiClient(
+      'https://ai.test',
+      { accessToken: async () => 'tok' },
+      (async (_u: string, init?: RequestInit) => {
+        sent = JSON.parse(init!.body as string);
+        return new Response(JSON.stringify({ drafts: [], warnings: [] }));
+      }) as unknown as typeof fetch,
+    );
+    await ai.readDocument('b1', new Blob(['hello'], { type: 'image/png' }));
+    expect(sent).toEqual({ business_id: 'b1', media_type: 'image/png', data: 'aGVsbG8=' });
   });
 });

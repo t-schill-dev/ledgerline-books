@@ -30,7 +30,7 @@ import {
   TransactionFile,
   TransactionSplit,
 } from './models';
-import { categoryForFolder, folderForCategory, retainUntil, sha256 } from './filing';
+import { categoryForFolder, folderForCategory, NEEDS_FOLDER, retainUntil, sha256 } from './filing';
 import { clearActive, isIdle, markActive, readLastActive } from './activity';
 import { isLocked } from './periods';
 import { effectiveCategories, isRequiredCategory, sortCategories } from './categories';
@@ -681,6 +681,51 @@ export class BooksStore {
       }
     }
     return { suggested, unsure, spentCents: usage.spent_cents, capCents: usage.cap_cents };
+  }
+
+  /** Claude reads a receipt, invoice or statement into draft rows. Nothing is saved yet. */
+  readDocument(file: File) {
+    return this.aiClient().readDocument(this.requireBusiness().id, file);
+  }
+
+  /**
+   * Adds the rows the owner checked as waiting transactions (never filed), then stores the
+   * document and links it to them. Rules and past matches still suggest a category.
+   */
+  async addFromDocument(
+    file: File,
+    kind: 'receipt' | 'statement',
+    accountId: string,
+    rows: { txn_date: string; payee_name: string; description_raw: string; amount: number }[],
+    vendor: string | null,
+  ): Promise<Transaction[]> {
+    const created = await this.addTransactions(
+      rows.map((r) => ({
+        account_id: accountId,
+        txn_date: r.txn_date,
+        amount: r.amount,
+        payee_name: r.payee_name,
+        description_raw: r.description_raw,
+        source: 'upload' as const,
+        review_status: 'needs_review' as const,
+      })),
+    );
+    const { hash, existing } = await this.findDuplicate(file);
+    // A document that is already filed is linked, not stored twice.
+    const stored =
+      existing ??
+      (await this.saveFile(file, {
+        file_name: file.name,
+        original_name: file.name,
+        folder_path: NEEDS_FOLDER,
+        kind,
+        vendor_name: vendor,
+        amount: kind === 'receipt' && rows.length === 1 ? Math.abs(rows[0].amount) : null,
+        doc_date: rows[0]?.txn_date ?? null,
+        hash,
+      }));
+    for (const t of created) await this.linkFile(t.id, stored.id);
+    return created;
   }
 
   /** The owner said no to Claude's suggestion. It goes away and the transaction keeps waiting. */

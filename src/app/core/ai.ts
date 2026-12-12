@@ -14,6 +14,47 @@ export interface CategorizeReply {
   usage: { spent_cents: number; cap_cents: number };
 }
 
+/** One row Claude read from a document, to be checked by the owner before it is added. */
+export interface DraftRow {
+  txn_date: string;
+  payee_name: string;
+  description_raw: string;
+  /** Dollars; negative is money out. */
+  amount: number;
+  amount_cents: number;
+}
+
+export interface ReadReply {
+  document: { type: string; vendor: string; date: string | null; total: number | null };
+  drafts: DraftRow[];
+  warnings: string[];
+  usage: { spent_cents: number; cap_cents: number };
+}
+
+export const DOCUMENT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+];
+/** Largest file the AI worker accepts: 5 MB for photos, 10 MB for PDFs. */
+export function documentProblem(file: Pick<File, 'type' | 'size'>): string | null {
+  if (!DOCUMENT_TYPES.includes(file.type))
+    return 'Choose a photo (JPG, PNG, GIF or WebP) or a PDF.';
+  const max = file.type === 'application/pdf' ? 10_000_000 : 5_000_000;
+  return file.size > max ? `That file is over ${max / 1_000_000} MB.` : null;
+}
+
+/** File contents as base64 text, in pieces so large files do not overflow the call stack. */
+export async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+
 export interface UsageReply {
   available: boolean;
   categorize?: boolean;
@@ -48,6 +89,17 @@ export class AiClient {
 
   usage(businessId: string): Promise<UsageReply> {
     return this.call(`/v1/usage?business_id=${encodeURIComponent(businessId)}`);
+  }
+
+  async readDocument(businessId: string, file: Blob): Promise<ReadReply> {
+    return this.call('/v1/documents/read', {
+      method: 'POST',
+      body: JSON.stringify({
+        business_id: businessId,
+        media_type: file.type,
+        data: await toBase64(file),
+      }),
+    });
   }
 
   categorize(businessId: string, transactionIds: string[]): Promise<CategorizeReply> {
