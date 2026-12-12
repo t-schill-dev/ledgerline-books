@@ -3,14 +3,17 @@ import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
 import { downloadCsv } from '../../core/csv-export';
 import { longDate, money, money0, shortDate, today } from '../../core/format';
+import { postings } from '../../core/splits';
 import { necDueDate, scheduleC, taxParams, vendors1099 } from '../../core/tax';
+import { createTaxPlan } from '../../core/tax-plan';
 import { PageHead } from '../../layout/page-head';
+import { SafeHarborPanel } from '../dashboard/safe-harbor';
 import { Toast } from '../../shared/toast.service';
 
 /** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
 @Component({
   selector: 'app-reports',
-  imports: [FormsModule, PageHead],
+  imports: [FormsModule, PageHead, SafeHarborPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
 })
@@ -29,6 +32,7 @@ export class Reports {
     return [...ys].sort((a, b) => b - a);
   });
   protected readonly year = signal(this.thisYear);
+  protected readonly plan = createTaxPlan(this.store, () => this.year());
   protected readonly params = computed(() =>
     taxParams(
       this.store.taxParameters(),
@@ -41,7 +45,7 @@ export class Reports {
   );
 
   protected readonly schedule = computed(() =>
-    scheduleC(this.store.ledger(), this.store.categories(), this.year()),
+    scheduleC(this.store.ledger(), this.store.categories(), this.year(), this.store.splits()),
   );
   protected readonly incomeLines = computed(() =>
     this.schedule().lines.filter((l) => ['1', '2', '4', '6'].includes(l.line)),
@@ -66,6 +70,7 @@ export class Reports {
       this.store.files(),
       this.year(),
       this.params().nec1099Threshold,
+      this.store.splits(),
     ),
   );
   protected readonly necDue = computed(() => necDueDate(this.store.taxParameters(), this.year()));
@@ -134,29 +139,33 @@ export class Reports {
 
   protected exportTransactions(): void {
     const y = String(this.year());
-    const rows = this.store
-      .ledger()
-      .filter((t) => t.txn_date.startsWith(y))
-      .sort((a, b) => a.txn_date.localeCompare(b.txn_date))
-      .map((t) => {
-        const c = this.store.categoryById().get(t.category_id ?? '');
-        return [
-          t.txn_date,
-          this.store.accountLabel(t.account_id),
-          t.payee_name,
-          t.description_raw,
-          c?.name ?? 'Uncategorized',
-          c?.schedule_c_line ?? '',
-          t.amount.toFixed(2),
-          t.business_use_pct,
-          t.review_status === 'reviewed' ? 'Reviewed' : 'Needs review',
-          t.memo,
-          this.store
-            .filesFor(t.id)
-            .map((f) => f.file_name)
-            .join('; '),
-        ];
-      });
+    const rows = postings(
+      this.store
+        .ledger()
+        .filter((t) => t.txn_date.startsWith(y))
+        .sort((a, b) => a.txn_date.localeCompare(b.txn_date)),
+      this.store.splits(),
+    ).map((p) => {
+      const t = p.txn;
+      const c = this.store.categoryById().get(p.category_id ?? '');
+      return [
+        t.txn_date,
+        this.store.accountLabel(t.account_id),
+        t.payee_name,
+        t.description_raw,
+        c?.name ?? 'Uncategorized',
+        c?.schedule_c_line ?? '',
+        p.amount.toFixed(2),
+        p.business_use_pct,
+        t.review_status === 'reviewed' ? 'Reviewed' : 'Needs review',
+        p.memo,
+        t.is_split ? 'Split line' : '',
+        this.store
+          .filesFor(t.id)
+          .map((f) => f.file_name)
+          .join('; '),
+      ];
+    });
     downloadCsv(
       `Transactions-${y}.csv`,
       [
@@ -170,6 +179,7 @@ export class Reports {
         'Business use %',
         'Status',
         'Memo',
+        'Split',
         'Receipts',
       ],
       rows,
