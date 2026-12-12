@@ -26,6 +26,10 @@ Note: the branch `feature/reconciler-handling` deletes the CI workflows, the dat
 
 Order: 1.1, 1.2, 1.3, 1.8 first (safety), then 1.4 to 1.7 (accuracy), then 1.9.
 
+## Status
+
+- [x] 1.1 Backup failure alert, daily staleness check, restore test script and workflow (`docs/restore-test.md`). Still to do by the owner: set the alert secret and variable, run the restore test once, record it.
+
 ## Phase 2: nice-to-have (about 40-60 h)
 
 | # | Item | Hours | Notes |
