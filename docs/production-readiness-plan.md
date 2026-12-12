@@ -15,7 +15,7 @@ Note: the branch `feature/reconciler-handling` deletes the CI workflows, the dat
 | # | Item | Hours | Done when |
 |---|---|---|---|
 | 1.1 | Backup restore test and failure alert | 3-4 | A restore into a scratch project is proven and written down. A failed backup run sends an email. |
-| 1.2 | Two-factor sign-in (authenticator app, recovery codes) | 4-6 | Sign-in needs the code. Recovery codes work. Tests cover it. |
+| 1.2 | Two-factor sign-in (authenticator app, recovery codes) | 4-6 | Sign-in needs the code. Recovery codes work. Tests cover it. **Status: [x] built on `feature/two-factor-sign-in`, waiting for the database migration and a UAT check.** |
 | 1.3 | Access control and roles | 6-10 | Owner, and an assistant role with full Books access through their own account. The hub sign-in link is agreed with the hub plan. Row-level security tests cover each role. |
 | 1.4 | Closed-period screen | 4-6 | Close a month, see it locked, reopen with a reason. The existing database protection is used. |
 | 1.5 | Splits screen | 4-6 | One transaction can be split across categories, with totals that must match. Reports use the splits. |
@@ -25,6 +25,10 @@ Note: the branch `feature/reconciler-handling` deletes the CI workflows, the dat
 | 1.9 | Accessibility pass | 4-6 | Keyboard and screen reader check against WCAG 2.2 AA. The owner decides first whether Books counts as an internal screen. |
 
 Order: 1.1, 1.2, 1.3, 1.8 first (safety), then 1.4 to 1.7 (accuracy), then 1.9.
+
+## Status
+
+- [x] 1.1 Backup failure alert, daily staleness check, restore test script and workflow (`docs/restore-test.md`). Still to do by the owner: set the alert secret and variable, run the restore test once, record it.
 
 ## Phase 2: nice-to-have (about 40-60 h)
 
@@ -50,3 +54,7 @@ Order: 1.1, 1.2, 1.3, 1.8 first (safety), then 1.4 to 1.7 (accuracy), then 1.9.
 - The live migration state is unverified, because the Supabase project is in a private org.
 - Tax figures are for 2026 and need a yearly update step.
 - Free-plan limits on storage and database size.
+
+## Status
+
+- [x] 1.4 Closed-period screen (Settings, Close the books)

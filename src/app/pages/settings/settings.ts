@@ -22,8 +22,10 @@ import {
 } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
 import { RuleDialog } from '../../shared/rule-dialog';
+import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
 import { PasswordPanel } from './password-panel';
+import { TwoFactorPanel } from './two-factor-panel';
 import { Toast } from '../../shared/toast.service';
 
 const LAST_EXPORT_KEY = 'll_last_backup_download';
@@ -38,7 +40,15 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
 /** Business and tax profile, bank connections, backups, rules and categories. */
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, PageHead, RuleDialog, CategoryManager, PasswordPanel],
+  imports: [
+    FormsModule,
+    PageHead,
+    RuleDialog,
+    CategoryManager,
+    PasswordPanel,
+    TwoFactorPanel,
+    CloseBooksPanel,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.html',
 })

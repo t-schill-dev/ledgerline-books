@@ -1,0 +1,51 @@
+name: Backup check
+
+# Raises an alert when the newest successful backup is older than 9 days (the weekly
+# backup missed a run), or when the backup history can't be read. Scheduled runs only
+# start from the default branch (main); use "Run workflow" to run one by hand.
+on:
+  schedule:
+    - cron: '31 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write # only used to open an alert issue when email is not set up
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+      ALERT_FROM: ${{ vars.ALERT_FROM }}
+      GH_TOKEN: ${{ github.token }}
+      MAX_AGE_DAYS: ${{ vars.BACKUP_MAX_AGE_DAYS || '9' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Look at the newest successful backup
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            scripts/alert.sh "Ledgerline backup is not set up" \
+              "The backup check cannot read the backup history because the SUPABASE_DB_URL secret is not set."
+            exit 1
+          fi
+          if ! age=$(psql "$SUPABASE_DB_URL" -At -v ON_ERROR_STOP=1 -c \
+            "select coalesce(floor(extract(epoch from now() - max(finished_at)) / 86400)::int, -1) from public.backups where status = 'success'"); then
+            scripts/alert.sh "Ledgerline backup check could not reach the database" \
+              "The database did not answer. It may be paused: open Supabase and click Restore project. Until then, backups cannot run."
+            exit 1
+          fi
+          echo "Days since the last successful backup: $age (limit $MAX_AGE_DAYS)"
+          if [ "$age" -lt 0 ]; then
+            scripts/alert.sh "Ledgerline has no successful backup" "No successful backup is recorded yet."
+            exit 1
+          fi
+          if [ "$age" -gt "$MAX_AGE_DAYS" ]; then
+            scripts/alert.sh "Ledgerline backup is out of date" \
+              "The newest successful backup is $age days old. The limit is $MAX_AGE_DAYS days."
+            exit 1
+          fi

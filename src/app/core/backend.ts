@@ -6,6 +6,27 @@ export interface AuthUser {
   email: string | null;
 }
 
+/** Where a login stands with two-factor sign-in. */
+export interface MfaState {
+  /** An authenticator app is set up for this login. */
+  enrolled: boolean;
+  /** Signed in with the password, but the 6-digit code has not been entered yet. */
+  needsCode: boolean;
+  /** The id of the set-up authenticator, if any. */
+  factorId: string | null;
+}
+
+/** What the person needs to add an authenticator app: scan the picture or type the key. */
+export interface MfaEnrollment {
+  factorId: string;
+  /** The key to type in by hand. */
+  secret: string;
+  /** otpauth:// link that the QR picture holds. */
+  uri: string;
+  /** The QR picture, as an image URL (from the setup response, nothing is sent elsewhere). */
+  qrImage: string;
+}
+
 /**
  * Storage the app talks to. Two implementations: LocalBackend (demo mode,
  * data stays in this browser) and SupabaseBackend (Postgres with row-level security).
@@ -24,10 +45,40 @@ export interface Backend {
   /** Sets a new password for the session a reset link opened. */
   setNewPassword(newPassword: string): Promise<void>;
 
+  /** Two-factor state of the current session. Demo mode has none. */
+  mfaState(): Promise<MfaState>;
+  /** Starts adding an authenticator app. Not final until mfaConfirmEnroll succeeds. */
+  mfaEnroll(): Promise<MfaEnrollment>;
+  /** Finishes adding the authenticator with a code it shows. The session becomes code-checked. */
+  mfaConfirmEnroll(factorId: string, code: string): Promise<void>;
+  /** Sign-in step: checks the 6-digit code for a login that has an authenticator. */
+  mfaVerify(code: string): Promise<void>;
+  /** Turns the authenticator off (needs a code-checked session) and deletes the recovery codes. */
+  mfaDisable(factorId: string): Promise<void>;
+  /** Throws away a half-finished setup. */
+  mfaCancelEnroll(factorId: string): Promise<void>;
+  /** Makes 8 new recovery codes, replacing the old ones. Shown once; only hashes are kept. */
+  newRecoveryCodes(): Promise<string[]>;
+  /** How many unused recovery codes are left. */
+  recoveryCodesLeft(): Promise<number>;
+  /**
+   * Spends a recovery code. A right code turns the authenticator off for this login so the
+   * password alone works again. Returns false for a wrong or used code.
+   */
+  useRecoveryCode(code: string): Promise<boolean>;
+
   select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]>;
   insert<T extends TableName>(table: T, rows: Partial<Tables[T]>[]): Promise<Tables[T][]>;
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<Tables[T]>;
   remove<T extends TableName>(table: T, match: Partial<Tables[T]>): Promise<void>;
+
+  /**
+   * Closes the books through a month end (one month at a time, after review).
+   * Throws a plain-language message when the rules are not met.
+   */
+  closePeriod(businessId: string, through: string): Promise<void>;
+  /** Reopens the latest closed month. A reason is required and is kept on record. */
+  reopenPeriod(businessId: string, reason: string): Promise<void>;
 
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */
