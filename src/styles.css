@@ -486,6 +486,20 @@ th.amt {
   gap: 6px;
   align-items: flex-start;
 }
+.ai-suggest {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--info-soft);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.ai-suggest .why {
+  color: var(--muted);
+}
 .ai-dot {
   flex: none;
   width: 18px;

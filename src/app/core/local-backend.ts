@@ -57,6 +57,8 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     suggested_category_id: null,
     suggestion_source: null,
     ai_reason: null,
+    ai_category_id: null,
+    ai_confidence: null,
     rule_id: null,
     deleted_at: null,
   }),
@@ -109,6 +111,9 @@ export class LocalBackend implements Backend {
     return DEMO_USER;
   }
   async signOut(): Promise<void> {}
+  async accessToken(): Promise<string | null> {
+    return null;
+  }
   async changePassword(): Promise<void> {
     throw new Error('Demo mode has no password');
   }

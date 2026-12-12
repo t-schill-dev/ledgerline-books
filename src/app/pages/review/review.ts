@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { confidenceLabel } from '../../core/ai';
 import { BooksStore } from '../../core/books.store';
 import { money, shortDate } from '../../core/format';
 import { Transaction } from '../../core/models';
@@ -24,6 +25,8 @@ export class Review {
   protected readonly picks = signal<Record<string, string | null>>({});
   protected readonly ruleFor = signal<Transaction | null>(null);
   protected readonly open = signal<string | null>(null);
+  protected readonly asking = signal(false);
+  protected readonly confidence = confidenceLabel;
   protected readonly items = this.store.reviewQueue;
   protected readonly count = computed(() => this.items().length);
 
@@ -49,6 +52,34 @@ export class Review {
     if (!id) return this.toast.show('Choose a category first');
     await this.store.accept(t, id);
     this.toast.show(`Filed as ${this.store.categoryName(id)}`);
+  }
+
+  /** Files Claude's pick for one transaction, after the owner pressed the button. */
+  protected async useAi(t: Transaction): Promise<void> {
+    if (!t.ai_category_id) return;
+    await this.store.accept(t, t.ai_category_id);
+    this.toast.show(`Filed as ${this.store.categoryName(t.ai_category_id)}`);
+  }
+
+  protected async rejectAi(t: Transaction): Promise<void> {
+    await this.store.rejectAi(t);
+    this.toast.show('Suggestion removed');
+  }
+
+  protected async askClaude(): Promise<void> {
+    this.asking.set(true);
+    try {
+      const r = await this.store.askClaude();
+      this.toast.show(
+        r.suggested
+          ? `Claude made ${r.suggested} suggestion${r.suggested === 1 ? '' : 's'}${r.unsure ? ` · ${r.unsure} it could not tell` : ''}`
+          : 'Claude could not tell for these',
+      );
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Claude could not help this time');
+    } finally {
+      this.asking.set(false);
+    }
   }
 
   protected async acceptAll(): Promise<void> {

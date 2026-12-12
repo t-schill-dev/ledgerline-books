@@ -25,6 +25,7 @@ import { PeoplePanel } from './people-panel';
 import { RuleDialog } from '../../shared/rule-dialog';
 import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
+import { AiPanel } from './ai-panel';
 import { PasswordPanel } from './password-panel';
 import { RecentErrorsPanel } from './recent-errors-panel';
 import { TwoFactorPanel } from './two-factor-panel';
@@ -52,6 +53,7 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
     PeoplePanel,
     CloseBooksPanel,
     RecentErrorsPanel,
+    AiPanel,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.html',

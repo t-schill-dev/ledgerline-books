@@ -1,0 +1,23 @@
+// Ledgerline AI worker: Claude features and (later PRs) the bank feed and the claude.ai connector.
+// Everything is OFF by default. Nothing here calls a paid API until the owner sets the
+// secrets AND turns the switches below on. See docs/claude-features.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ledgerline-ai",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "vars": {
+    // Master switch. Nothing runs unless this is "true".
+    "AI_ENABLED": "false",
+    // One switch per feature, each also needs the master switch and the business's own setting.
+    "FEATURE_CATEGORIZE": "false",
+    // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
+    "ALLOWED_ORIGINS": "",
+    // Calls per minute per business, and the most transactions sent in one call.
+    "RATE_LIMIT_PER_MINUTE": "6",
+    "MAX_BATCH": "20"
+  }
+  // Secrets are not stored here. Set them with `npx wrangler secret put <NAME>`:
+  //   ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
+}

@@ -39,6 +39,11 @@ export class SupabaseBackend implements Backend {
     await this.db.auth.signOut();
   }
 
+  async accessToken(): Promise<string | null> {
+    const { data } = await this.db.auth.getSession();
+    return data.session?.access_token ?? null;
+  }
+
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
     const { data } = await this.db.auth.getSession();
     const email = data.session?.user.email;
@@ -275,6 +280,8 @@ const NUMERIC = new Set([
   'set_business_use_pct',
   'state_tax_rate',
   'other_income_estimate',
+  'ai_confidence',
+  'monthly_cap_cents',
   'miles',
   'rate_per_mile',
   'value',

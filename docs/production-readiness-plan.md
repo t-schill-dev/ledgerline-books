@@ -61,3 +61,14 @@ Order: 1.1, 1.2, 1.3, 1.8 first (safety), then 1.4 to 1.7 (accuracy), then 1.9.
 - [x] 1.6 Reconciliation (per-account reconcile screen)
 - [x] 1.4 Closed-period screen (Settings, Close the books)
 - [x] 1.5 Splits screen (splits editor in the transaction drawer)
+
+## Status (Phase 2)
+
+| #                             | Status                                                                                                                                 |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.1 Claude categorization     | Built, off by default. Needs the owner's key, migration `20261212000008` and a first test on UAT (PR `feature/claude-categorization`). |
+| 2.2 Claude document reading   | Not started in this branch.                                                                                                            |
+| 2.3 Bank feed (Teller)        | Not started in this branch.                                                                                                            |
+| 2.4 claude.ai connector (MCP) | Not started in this branch.                                                                                                            |
+
+See `docs/claude-features.md` for costs, caps and how to switch on.
