@@ -17,6 +17,7 @@ concurrency: backup
 
 permissions:
   contents: read
+  issues: write # only used to open an alert issue when email is not set up
 
 jobs:
   backup:
@@ -33,6 +34,11 @@ jobs:
       BACKUP_KEEP_WEEKLY_DAYS: ${{ vars.BACKUP_KEEP_WEEKLY_DAYS }}
       BACKUP_KEEP_MONTHLY_DAYS: ${{ vars.BACKUP_KEEP_MONTHLY_DAYS }}
       BACKUP_KEEP_MANUAL_DAYS: ${{ vars.BACKUP_KEEP_MANUAL_DAYS }}
+      # Alerts: email through Resend when both are set, otherwise a GitHub issue.
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+      ALERT_FROM: ${{ vars.ALERT_FROM }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
 
@@ -71,3 +77,14 @@ jobs:
           fi
           export BACKUP_KIND
           scripts/backup.sh
+
+      # A missing setup counts as a failed backup: nothing was saved.
+      - name: Alert the owner
+        if: failure() || steps.ready.outputs.ok == 'false'
+        run: |
+          if [ "${{ steps.ready.outputs.ok }}" = "false" ]; then
+            reason="The backup did not run because some secrets are not set. Nothing was backed up."
+          else
+            reason="The backup failed. Nothing new was saved."
+          fi
+          scripts/alert.sh "Ledgerline backup failed" "$reason Open the workflow run for details."

@@ -2,9 +2,11 @@ import { ChangeDetectionStrategy, Component, inject, input, output } from '@angu
 import { BooksStore } from '../core/books.store';
 import { money, shortDate } from '../core/format';
 import { Transaction } from '../core/models';
+import { Icon } from '../layout/icon';
 
 @Component({
   selector: 'app-txn-table',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `@if (rows().length) {
       <div class="tbl-wrap">
@@ -31,6 +33,15 @@ import { Transaction } from '../core/models';
                   @if (t.status === 'reconciled') {
                     <span class="pill ok" title="Matched to a bank statement">Reconciled</span>
                   }
+                  @if (store.isLocked(t)) {
+                    <span
+                      class="lock"
+                      role="img"
+                      aria-label="Locked: this month is closed"
+                      title="This month is closed, so this transaction is locked"
+                      ><app-icon name="lock"
+                    /></span>
+                  }
                 </td>
                 <td class="desc">
                   {{ t.payee_name || t.description_raw }}<small>{{ t.description_raw }}</small>
@@ -38,6 +49,10 @@ import { Transaction } from '../core/models';
                 <td class="hide-sm">
                   @if (t.review_status === 'needs_review') {
                     <span class="pill warn">Needs review</span>
+                  } @else if (t.is_split) {
+                    <span class="pill info"
+                      >Split · {{ store.splitsFor(t.id).length }} categories</span
+                    >
                   } @else {
                     {{ store.categoryName(t.category_id) }}
                     @if (t.business_use_pct < 100) {

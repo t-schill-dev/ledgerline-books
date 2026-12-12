@@ -5,8 +5,8 @@ import {
   parseBalance,
   reconcileProblem,
   summarize,
-  toCents,
 } from './reconcile';
+import { toCents } from './splits';
 
 const acct = { opening_balance: 1000 } as Account;
 const t = (id: string, date: string, amount: number, extra: Partial<Transaction> = {}) =>

@@ -11,3 +11,8 @@ PSQL=(psql -v ON_ERROR_STOP=1 -q -h "$DIR" -p 54329 -U postgres -d postgres)
 "${PSQL[@]}" -f tests/stubs.sql
 for f in migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
 "${PSQL[@]}" -f tests/rls_test.sql
+# Feature tests: one self-contained file each (tests/rls_<feature>_test.sql).
+for f in tests/rls_*_test.sql; do
+  [ -e "$f" ] || continue
+  "${PSQL[@]}" -f "$f"
+done

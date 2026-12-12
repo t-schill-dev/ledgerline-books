@@ -60,6 +60,11 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/reports/reports').then((m) => m.Reports),
       },
       {
+        path: 'reports/estimated-tax',
+        loadComponent: () =>
+          import('./pages/reports/estimated-tax-sheet').then((m) => m.EstimatedTaxSheet),
+      },
+      {
         path: 'settings',
         loadComponent: () => import('./pages/settings/settings').then((m) => m.Settings),
       },

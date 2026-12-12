@@ -10,7 +10,8 @@
     "prestart": "node scripts/set-env.mjs && node scripts/gen-seed-data.mjs",
     "prebuild": "node scripts/set-env.mjs && node scripts/gen-seed-data.mjs",
     "pretest": "node scripts/set-env.mjs && node scripts/gen-seed-data.mjs",
-    "test:db": "supabase/tests/run.sh"
+    "test:db": "supabase/tests/run.sh",
+    "check:csp": "node scripts/check-csp.mjs"
   },
   "private": true,
   "packageManager": "npm@11.19.1",
