@@ -1,5 +1,5 @@
 import { InjectionToken } from '@angular/core';
-import { TableName, Tables } from './models';
+import { PendingInvite, TableName, Tables } from './models';
 import { SplitLine } from './splits';
 
 export interface AuthUser {
@@ -46,6 +46,10 @@ export interface Backend {
   /** Sets a new password for the session a reset link opened. */
   setNewPassword(newPassword: string): Promise<void>;
 
+  /** Invitations waiting for the signed-in person's confirmed email address. */
+  pendingInvites(): Promise<PendingInvite[]>;
+  /** Joins the business the invitation is for. Returns that business's id. */
+  acceptInvite(inviteId: string): Promise<string>;
   /** Two-factor state of the current session. Demo mode has none. */
   mfaState(): Promise<MfaState>;
   /** Starts adding an authenticator app. Not final until mfaConfirmEnroll succeeds. */

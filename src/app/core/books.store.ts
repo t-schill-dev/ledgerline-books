@@ -1,5 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthUser, BACKEND, MfaState } from './backend';
+import { pickBusiness, roleIn } from './roles';
 import { suggest } from './categorize';
 import { cents } from './format';
 import { SplitLine } from './splits';
@@ -11,6 +12,9 @@ import {
   CategorizationRule,
   Category,
   CategoryPreference,
+  BusinessInvite,
+  BusinessMember,
+  PendingInvite,
   FileRecord,
   MileageLog,
   Reconciliation,
@@ -46,6 +50,14 @@ export class BooksStore {
 
   readonly profile = signal<Profile | null>(null);
   readonly business = signal<Business | null>(null);
+  /** Owner or assistant for the open business. */
+  readonly role = computed(() => roleIn(this.user()?.id, this.business()));
+  readonly isOwner = computed(() => this.role() === 'owner');
+  /** Who has access, and invitations not yet accepted (owner only sees invitations). */
+  readonly members = signal<BusinessMember[]>([]);
+  readonly invites = signal<BusinessInvite[]>([]);
+  /** Invitations addressed to the signed-in person while they have no books open. */
+  readonly myInvites = signal<PendingInvite[]>([]);
   readonly accounts = signal<Account[]>([]);
   /** Category rows as stored: shared system ones and the business's own. */
   readonly categoryRows = signal<Category[]>([]);
@@ -132,18 +144,22 @@ export class BooksStore {
       const mfa = await this.backend.mfaState();
       this.mfa.set(mfa);
       if (mfa.needsCode) return;
-      const [profiles, businesses, categories, taxParameters] = await Promise.all([
-        this.backend.select('profiles', { id: user.id }),
-        this.backend.select('businesses', { owner_id: user.id }),
+      const [businesses, categories, taxParameters] = await Promise.all([
+        this.backend.select('businesses'),
         this.backend.select('categories'),
         this.backend.select('tax_parameters'),
       ]);
       if (!taxParameters.length) throw new Error('Tax figures are missing from the database');
       this.taxParameters.set(taxParameters);
-      this.profile.set(profiles[0] ?? null);
-      const business = businesses[0] ?? null;
+      const business = pickBusiness(user.id, businesses);
       this.business.set(business);
+      // An assistant reads the owner's tax profile, so load the owner's, not their own.
+      const profiles = await this.backend.select('profiles', { id: business?.owner_id ?? user.id });
+      this.profile.set(profiles[0] ?? null);
       this.categoryRows.set(categories);
+      // Someone invited to a business lands on the invitation, not the setup wizard.
+      if (!business?.setup_completed_at && !this.isDemo)
+        this.myInvites.set(await this.backend.pendingInvites());
       if (business) await this.loadBusinessData(business.id);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
@@ -182,6 +198,16 @@ export class BooksStore {
     this.reconciliations.set(recs.sort((a, b) => a.created_at.localeCompare(b.created_at)));
     this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
+    if (!this.isDemo) {
+      this.members.set(await this.backend.select('business_members', { business_id: businessId }));
+      this.invites.set(
+        this.isOwner()
+          ? (await this.backend.select('business_invites', { business_id: businessId })).filter(
+              (i) => !i.accepted_at,
+            )
+          : [],
+      );
+    }
     this.trips.set(trips);
     this.connections.set(connections);
     this.accounts.set(accounts);
@@ -208,6 +234,9 @@ export class BooksStore {
     this.mfa.set({ enrolled: false, needsCode: false, factorId: null });
     this.profile.set(null);
     this.business.set(null);
+    this.members.set([]);
+    this.invites.set([]);
+    this.myInvites.set([]);
     this.categoryRows.set([]);
     this.categoryPrefs.set([]);
     this.accounts.set([]);
@@ -582,7 +611,8 @@ export class BooksStore {
 
   async updateProfile(patch: Partial<Profile>): Promise<void> {
     const user = this.user();
-    if (!user || !this.profile()) return;
+    // The tax profile belongs to the owner; an assistant can read it but not change it.
+    if (!user || !this.profile() || !this.isOwner()) return;
     this.profile.set(await this.backend.update('profiles', user.id, patch));
   }
 
@@ -811,5 +841,35 @@ export class BooksStore {
   accountLabel(id: string): string {
     const a = this.accounts().find((x) => x.id === id);
     return a ? a.name + (a.mask_last4 ? ' ••' + a.mask_last4 : '') : 'Unknown account';
+  }
+
+  // ------------------------------------------------------------ people with access
+
+  /** Owner only: invites an email address to be an assistant. No email is sent. */
+  async invitePerson(email: string): Promise<void> {
+    const b = this.requireBusiness();
+    const user = this.user();
+    if (!user || !this.isOwner()) throw new Error('Only the owner can invite people');
+    const [row] = await this.backend.insert('business_invites', [
+      { business_id: b.id, email, role: 'assistant', invited_by: user.id },
+    ]);
+    this.invites.update((l) => [...l, row]);
+  }
+
+  async cancelInvite(id: string): Promise<void> {
+    await this.backend.remove('business_invites', { id });
+    this.invites.update((l) => l.filter((i) => i.id !== id));
+  }
+
+  /** The owner removes an assistant, or an assistant leaves. Their access ends at once. */
+  async removeMember(id: string): Promise<void> {
+    await this.backend.remove('business_members', { id });
+    this.members.update((l) => l.filter((m) => m.id !== id));
+  }
+
+  /** Joins the business an invitation is for, then opens it. */
+  async acceptInvite(id: string): Promise<void> {
+    await this.backend.acceptInvite(id);
+    await this.reload();
   }
 }

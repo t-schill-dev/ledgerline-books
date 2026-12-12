@@ -21,6 +21,7 @@ import {
   FilingStatus,
 } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
+import { PeoplePanel } from './people-panel';
 import { RuleDialog } from '../../shared/rule-dialog';
 import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
@@ -48,6 +49,7 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
     CategoryManager,
     PasswordPanel,
     TwoFactorPanel,
+    PeoplePanel,
     CloseBooksPanel,
     RecentErrorsPanel,
   ],

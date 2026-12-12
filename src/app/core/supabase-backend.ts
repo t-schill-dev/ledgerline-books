@@ -1,7 +1,7 @@
 import { APP_CONFIG } from './app-config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { AuthUser, Backend, MfaEnrollment, MfaState } from './backend';
-import { TableName, Tables } from './models';
+import { PendingInvite, TableName, Tables } from './models';
 import { SplitLine } from './splits';
 
 const BUCKET = 'files';
@@ -56,6 +56,18 @@ export class SupabaseBackend implements Backend {
   async setNewPassword(newPassword: string): Promise<void> {
     const { error } = await this.db.auth.updateUser({ password: newPassword });
     if (error) throw error;
+  }
+
+  async pendingInvites(): Promise<PendingInvite[]> {
+    const { data, error } = await this.db.rpc('my_pending_invites');
+    if (error) throw error;
+    return (data ?? []) as PendingInvite[];
+  }
+
+  async acceptInvite(inviteId: string): Promise<string> {
+    const { data, error } = await this.db.rpc('accept_invite', { invite_id: inviteId });
+    if (error) throw error;
+    return data as string;
   }
 
   // ------------------------------------------------------------ two-factor sign-in

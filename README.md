@@ -1,6 +1,6 @@
 # Ledgerline Books
 
-Bookkeeping for a single-owner service business: income and expense tracking with Schedule C categories, a review queue, rules, CSV import, document filing, a dashboard with a 2026 tax estimate, and weekly backups. Built from the *Bookkeeping Software Analysis* in the owner's Google Drive.
+Bookkeeping for a single-owner service business: income and expense tracking with Schedule C categories, a review queue, rules, CSV import, document filing, a dashboard with a 2026 tax estimate, and weekly backups. Built from the _Bookkeeping Software Analysis_ in the owner's Google Drive.
 
 ## Part of the business hub
 
@@ -11,25 +11,36 @@ Since 25 November 2026 Ledgerline is the **Books** part of the business hub, but
 - A second user: the assistant, with full access and their own login, so a members list with owner and assistant roles replaces the single-owner access rules.
 - The hub's client ID on customer payees, so income can be matched to a client.
 
+## People with access
+
+The owner can give an **assistant** full access to the books through the assistant's own login (Settings → People with access). Nobody shares a password.
+
+- Invite: the owner enters an email address. Ledgerline does not send email; the owner tells the assistant to sign up (or sign in) with exactly that address and confirm it. The assistant then sees the invitation and accepts it. Invitations last 14 days and the owner can cancel them. The address must match the confirmed login email, so check it for typos.
+- Assistants can read and change everything in the books: transactions, accounts, files, rules, categories, mileage, reports, imports, and the files in storage. They can read the owner's tax profile (the estimate needs it).
+- Only the owner can change the business and tax settings, see backups, invite or remove people, or delete the business. An assistant can leave on their own. Removing someone ends their access immediately.
+- Each person manages their own password and two-step sign-in. The audit log records who made each change (user id and role: owner or assistant).
+- The owner row is created automatically and can't be removed. The database rules are in `supabase/migrations/20261212000003_roles.sql` and tested in `supabase/tests/rls_roles_test.sql`.
+- Hub sign-in: access is tied to the person's login (user id), not to how they signed in, so a one-time sign-in pass from the business hub works for the owner or an assistant alike once that link is agreed.
+
 ## Two-step sign-in
 
 Settings → Two-step sign-in adds an authenticator app (any TOTP app) using Supabase Auth MFA. Once it is on, the password alone opens nothing: the app asks for the 6-digit code on the sign-in page, and the database refuses every read and write from a session that has not passed the code check (restrictive policies from `20261212000002_recovery_codes.sql`). Demo mode shows an explanation instead, because it has no login.
 
 Setup shows a QR picture and the key to type by hand. Both come straight from Supabase's enroll response; nothing is sent to a third-party QR service. Turning it on also makes 8 recovery codes. Only salted hashes are stored.
 
-**Lost phone, you have a recovery code.** On the sign-in page choose "I lost my authenticator app" and enter a code. Supabase cannot start a code-verified session without the authenticator, so a right code *turns the authenticator off* for that login (and deletes the other codes). You are then in with your password and Settings asks you to set it up again. Each code works once. Whoever holds your password and a recovery code can get in, so keep the codes in a password manager.
+**Lost phone, you have a recovery code.** On the sign-in page choose "I lost my authenticator app" and enter a code. Supabase cannot start a code-verified session without the authenticator, so a right code _turns the authenticator off_ for that login (and deletes the other codes). You are then in with your password and Settings asks you to set it up again. Each code works once. Whoever holds your password and a recovery code can get in, so keep the codes in a password manager.
 
 **Lost phone, no recovery code (owner steps in the Supabase dashboard).** Open Authentication → Users, pick the user, and remove their MFA factor ("Remove MFA factors" in the user's menu on current dashboards; the wording can change). If your dashboard has no such button, run `delete from auth.mfa_factors where user_id = '<the user id>';` in the SQL editor. The user then signs in with the password only and sets 2FA up again. Sessions already signed in on other devices keep working until they expire, so change the password too if the phone was stolen.
 
 ## Stack
 
-| Layer | Tool |
-|---|---|
-| Front end | Angular 22 (standalone components, signals) |
-| Hosting | Cloudflare Workers static assets (`wrangler.jsonc`, single-page-app routing) |
-| Database, login, files | Supabase: Postgres with row-level security, Auth, Storage |
-| Backups | GitHub Actions weekly `pg_dump` |
-| AI categorization | Pending. Rules and past matches only for now; no Claude API key needed |
+| Layer                  | Tool                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| Front end              | Angular 22 (standalone components, signals)                                  |
+| Hosting                | Cloudflare Workers static assets (`wrangler.jsonc`, single-page-app routing) |
+| Database, login, files | Supabase: Postgres with row-level security, Auth, Storage                    |
+| Backups                | GitHub Actions weekly `pg_dump`                                              |
+| AI categorization      | Pending. Rules and past matches only for now; no Claude API key needed       |
 
 ## Run it
 
@@ -76,7 +87,7 @@ Set the production branch to `main`. To keep previews private, turn on Cloudflar
 Setup, once:
 
 1. In Cloudflare, go to **R2** and create a bucket such as `ledgerline-backups`. Leave public access off.
-2. Under **R2 → Manage API tokens**, create a token with *Object Read & Write* on that bucket only.
+2. Under **R2 → Manage API tokens**, create a token with _Object Read & Write_ on that bucket only.
 3. In GitHub, go to **Settings → Secrets and variables → Actions** and add these secrets:
    - `SUPABASE_DB_URL`: Supabase → Project Settings → Database → Connection string (session pooler URI, with the password)
    - `BACKUP_PASSPHRASE`: a long random passphrase. Keep a copy in your password manager. Without it the backups can't be opened.
@@ -105,4 +116,4 @@ Receipts and statements in Supabase Storage aren't in the database dump. Downloa
 
 ## Database
 
-`supabase/migrations/` holds the schema (20 tables), security (RLS policies, audit log, closed-period and hard-delete protection, storage bucket), and seed data (41 recommended categories mapped to Schedule C lines and the 2026 IRS figures). The full column reference is in the *Bookkeeping Software Database Schema* Google Sheet.
+`supabase/migrations/` holds the schema (20 tables), security (RLS policies, audit log, closed-period and hard-delete protection, storage bucket), and seed data (41 recommended categories mapped to Schedule C lines and the 2026 IRS figures). The full column reference is in the _Bookkeeping Software Database Schema_ Google Sheet.

@@ -1,6 +1,6 @@
 import { AuthUser, Backend, MfaEnrollment, MfaState } from './backend';
 import { today } from './format';
-import { TableName, Tables } from './models';
+import { PendingInvite, TableName, Tables } from './models';
 import { reconcileProblem, summarize, latestReconciliation } from './reconcile';
 import { splitProblem, SplitLine } from './splits';
 import { closeProblem, isLocked, lockedMessage, reopenTarget } from './periods';
@@ -119,6 +119,13 @@ export class LocalBackend implements Backend {
     throw new Error('Demo mode has no password');
   }
 
+  // Sharing the books needs a second login, which demo mode doesn't have.
+  async pendingInvites(): Promise<PendingInvite[]> {
+    return [];
+  }
+  async acceptInvite(): Promise<string> {
+    throw new Error('Demo mode has no login, so there is nobody to invite');
+  }
   // Two-factor sign-in needs a real login, so demo mode only reports "not set up".
   async mfaState(): Promise<MfaState> {
     return { enrolled: false, needsCode: false, factorId: null };

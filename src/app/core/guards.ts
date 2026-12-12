@@ -24,5 +24,7 @@ export const setupDone: CanActivateFn = async () => {
     const { setUpGuestBooks } = await import('../data/guest-setup');
     await setUpGuestBooks(store);
   }
-  return store.setupDone() ? true : router.parseUrl('/setup');
+  if (store.setupDone()) return true;
+  // Invited to someone's books and none of their own yet: show the invitation first.
+  return router.parseUrl(store.myInvites().length ? '/invite' : '/setup');
 };
