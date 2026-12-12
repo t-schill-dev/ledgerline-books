@@ -1,11 +1,8 @@
 import { money } from './format';
 import { Account, Reconciliation, Transaction } from './models';
+import { toCents } from './splits';
 
 /** Reconciliation math, in whole cents so nothing drifts. The database repeats the same check. */
-
-export function toCents(n: number): number {
-  return Math.round(n * 100 + (n < 0 ? -1e-9 : 1e-9));
-}
 
 /** Reads a typed balance such as "1,234.50", "$12" or "-85.10" as cents; null if it is not an amount. */
 export function parseBalance(text: string): number | null {

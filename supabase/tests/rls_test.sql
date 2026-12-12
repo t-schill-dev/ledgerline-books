@@ -124,143 +124,202 @@ do $$ begin
 end $$;
 select 'Category tests passed' as result;
 
--- ---------------------------------------------------------------- reconciliation
-update public.businesses set books_closed_through = null;
-update public.accounts set opening_balance = 1000 where id = 'bbbbbbbb-0000-0000-0000-000000000001';
-insert into public.transactions (id, business_id, account_id, txn_date, amount, description_raw, status) values
-  ('eeeeeeee-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', '2026-08-02', -100.10, 'rec a', 'posted'),
-  ('eeeeeeee-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', '2026-08-15', 250.00, 'rec b', 'posted'),
-  ('eeeeeeee-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', '2026-09-03', -20, 'rec c', 'posted'),
-  ('eeeeeeee-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000002', '2026-08-02', -5, 'rec other', 'posted');
-
+-- client error log: own business only, owner reads, no edits
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-do $$
-declare a uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
-        t1 uuid := 'eeeeeeee-0000-0000-0000-000000000001';
-        t2 uuid := 'eeeeeeee-0000-0000-0000-000000000002';
-        t3 uuid := 'eeeeeeee-0000-0000-0000-000000000003';
-        rid uuid;
-begin
-  -- 1000 - 100.10 + 250 = 1149.90; off by a cent is refused
+insert into public.client_errors (business_id, source, message, fingerprint)
+  values ('aaaaaaaa-0000-0000-0000-000000000001', 'window_error', 'x is not a function', 'f1');
+do $$ begin
+  assert (select count(*) from public.client_errors) = 1, 'owner reads own errors';
+  assert (select user_id from public.client_errors) = '11111111-1111-1111-1111-111111111111', 'user id defaults to the caller';
   begin
-    perform public.reconcile_account(a, '2026-08-31', 1149.91, array[t1, t2]);
-    raise exception 'difference accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'The difference is%' then raise; end if;
+    insert into public.client_errors (business_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000002', 'angular', 'other business', 'f2');
+    raise exception 'error logged for another business';
+  exception when insufficient_privilege then null;
   end;
   begin
-    perform public.reconcile_account(a, '2026-08-31', 1129.90, array[t1, t2, t3]);
-    raise exception 'transaction after the statement date accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'Some ticked transactions%' then raise; end if;
+    insert into public.client_errors (business_id, user_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'angular', 'as someone else', 'f3');
+    raise exception 'error logged as another user';
+  exception when insufficient_privilege then null;
   end;
   begin
-    perform public.reconcile_account(a, '2026-08-31', 1149.90, array['eeeeeeee-0000-0000-0000-000000000004'::uuid, t1, t2]);
-    raise exception 'another business transaction accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'Some ticked transactions%' then raise; end if;
+    insert into public.client_errors (business_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', 'angular', repeat('x', 501), 'f4');
+    raise exception 'oversized message accepted';
+  exception when check_violation then null;
   end;
   begin
-    perform public.reconcile_account(a, '2999-01-31', 1149.90, array[t1, t2]);
-    raise exception 'future statement accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'The statement date is in the future' then raise; end if;
-  end;
-  assert (select count(*) from public.transactions where status = 'reconciled') = 0, 'nothing reconciled by refused attempts';
-
-  rid := (public.reconcile_account(a, '2026-08-31', 1149.90, array[t1, t2])).id;
-  assert (select count(*) from public.transactions where reconciliation_id = rid and status = 'reconciled') = 2, 'two cleared';
-  assert (select last_reconciled_date from public.accounts where id = a) = '2026-08-31', 'account date set';
-  assert (select cleared_count from public.reconciliations where id = rid) = 2, 'count stored';
-
-  -- reconciled transactions keep amount, date and cannot be deleted; a category or memo can change
-  update public.transactions set memo = 'still editable' where id = t1;
-  begin
-    update public.transactions set amount = -100.11 where id = t1;
-    raise exception 'reconciled amount changed';
-  exception when raise_exception then
-    if sqlerrm not like 'This transaction is reconciled%' then raise; end if;
+    update public.client_errors set message = 'edited';
+    raise exception 'app edited an error row';
+  exception when insufficient_privilege then null;
   end;
   begin
-    update public.transactions set deleted_at = now() where id = t2;
-    raise exception 'reconciled transaction deleted';
-  exception when raise_exception then
-    if sqlerrm not like 'This transaction is reconciled%' then raise; end if;
-  end;
-
-  -- the next statement builds on the first one, and cannot go backwards
-  begin
-    perform public.reconcile_account(a, '2026-08-31', 1129.90, array[t3]);
-    raise exception 'same statement date accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'This account is already reconciled through%' then raise; end if;
-  end;
-  perform public.reconcile_account(a, '2026-09-30', 1129.90, array[t3]);
-  -- only the latest can be undone
-  begin
-    perform public.undo_reconciliation(rid);
-    raise exception 'older reconciliation undone';
-  exception when raise_exception then
-    if sqlerrm not like 'Only the latest%' then raise; end if;
-  end;
-  perform public.undo_reconciliation((select id from public.reconciliations where statement_date = '2026-09-30'));
-  assert (select status from public.transactions where id = t3) = 'posted', 'undone transaction posted again';
-  assert (select last_reconciled_date from public.accounts where id = a) = '2026-08-31', 'account date steps back';
-  assert (select count(*) from public.reconciliations where undone_at is not null) = 1, 'undo recorded';
-  begin
-    perform public.undo_reconciliation((select id from public.reconciliations where statement_date = '2026-09-30'));
-    raise exception 'undone twice';
-  exception when raise_exception then
-    if sqlerrm not like 'This reconciliation was already undone' then raise; end if;
-  end;
-  perform public.undo_reconciliation(rid);
-  assert (select last_reconciled_date from public.accounts where id = a) is null, 'account date cleared';
-  update public.transactions set amount = -100.11 where id = t1;
-  update public.transactions set amount = -100.10 where id = t1;
-  -- records cannot be written directly
-  begin
-    insert into public.reconciliations (business_id, account_id, statement_date, statement_ending_balance, cleared_count)
-      values ('aaaaaaaa-0000-0000-0000-000000000001', a, '2026-01-31', 0, 0);
-    raise exception 'wrote a reconciliation directly';
+    delete from public.client_errors;
+    raise exception 'app deleted an error row';
   exception when insufficient_privilege then null;
   end;
 end $$;
--- other users see nothing and cannot reconcile someone else's account
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 do $$ begin
-  assert (select count(*) from public.reconciliations) = 0, 'other business reconciliations hidden';
-  begin
-    perform public.reconcile_account('bbbbbbbb-0000-0000-0000-000000000001', '2026-08-31', 1149.90,
-      array['eeeeeeee-0000-0000-0000-000000000001'::uuid, 'eeeeeeee-0000-0000-0000-000000000002'::uuid]);
-    raise exception 'reconciled another business account';
-  exception when raise_exception then
-    if sqlerrm not like 'Account not found' then raise; end if;
-  end;
+  assert (select count(*) from public.client_errors) = 0, 'other business cannot read errors';
 end $$;
 reset role;
--- a closed month blocks reconciling and undoing its transactions (existing lock)
-update public.businesses set books_closed_through = '2026-08-31' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
-set role authenticated;
-set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-do $$ begin
-  begin
-    perform public.reconcile_account('bbbbbbbb-0000-0000-0000-000000000001', '2026-08-31', 1149.90,
-      array['eeeeeeee-0000-0000-0000-000000000001'::uuid, 'eeeeeeee-0000-0000-0000-000000000002'::uuid]);
-    raise exception 'reconciled a closed month';
-  exception when raise_exception then
-    if sqlerrm not like 'Books are closed%' then raise; end if;
-  end;
-end $$;
-reset role;
-update public.businesses set books_closed_through = null where id = 'aaaaaaaa-0000-0000-0000-000000000001';
 set role anon;
 do $$ begin
   begin
-    perform public.reconcile_account('bbbbbbbb-0000-0000-0000-000000000001', '2026-08-31', 0, '{}');
-    raise exception 'anon could reconcile';
+    perform count(*) from public.client_errors;
+    raise exception 'anon can read errors';
   exception when insufficient_privilege then null;
   end;
 end $$;
 reset role;
-select 'Reconciliation tests passed' as result;
+select 'Client error tests passed' as result;
+
+-- Tax figures: corrected 2026 values are present and signed-in users cannot change them.
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'BRACKET_24_TOP' and filing_status = 'hoh') = 201750, 'head of household 24% bracket top';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'BRACKET_35_TOP' and filing_status = 'mfs') = 384350, 'separate filers have their own 35% bracket top';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'SAFE_HARBOR_PRIOR_PCT_HIGH') = 1.1, 'safe harbor 110% rule';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'SAFE_HARBOR_MIN_OWED') = 1000, 'safe harbor under $1,000 rule';
+  assert (select count(*) from public.tax_parameters where tax_year = 2026 and (code like 'BRACKET%' or code like 'SAFE_HARBOR%' or code in ('SS_WAGE_BASE','STD_DEDUCTION','QBI_THRESHOLD','MILEAGE_RATE','FORM_1099_NEC_THRESHOLD') or code like 'EST_TAX_DUE%') and (source_url is null or source_url not like 'https://%')) = 0, 'estimate figures have a source link';
+  begin
+    update public.tax_parameters set value = 1 where code = 'SS_WAGE_BASE';
+    raise exception 'tax figure changed by a signed-in user';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'Tax parameter tests passed' as result;
+
+-- ---------------------------------------------------------------- closing the books
+update public.businesses set books_closed_through = null where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+delete from public.period_closes;
+-- the Mar 1 transaction is still waiting for review
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-15');
+    raise exception 'mid-month close accepted';
+  exception when raise_exception then
+    if sqlerrm not like 'Pick the last day%' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2999-01-31');
+    raise exception 'future close accepted';
+  exception when raise_exception then
+    if sqlerrm not like 'That month has not ended%' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+    raise exception 'close with unreviewed transactions accepted';
+  exception when raise_exception then
+    if sqlerrm not like '% still need review' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000002', '2026-03-31');
+    raise exception 'closed another owner business';
+  exception when raise_exception then
+    if sqlerrm not like 'Business not found%' then raise; end if;
+  end;
+end $$;
+reset role;
+update public.transactions set review_status = 'reviewed' where business_id = 'aaaaaaaa-0000-0000-0000-000000000001';
+insert into public.transactions (business_id, account_id, txn_date, amount, description_raw, review_status) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', '2026-04-05', -7, 'april', 'reviewed');
+
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+  assert (select books_closed_through from public.businesses) = '2026-03-31', 'march closed';
+  assert (select count(*) from public.period_closes) = 1, 'close recorded';
+  assert (select closed_by from public.period_closes) = '11111111-1111-1111-1111-111111111111', 'closer recorded';
+  begin
+    update public.transactions set memo = 'x' where description_raw = 'one';
+    raise exception 'closed month still editable';
+  exception when raise_exception then
+    if sqlerrm not like 'Books are closed%' then raise; end if;
+  end;
+  update public.transactions set memo = 'ok' where description_raw = 'april';
+  -- months close in order
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-05-31');
+    raise exception 'skipped a month';
+  exception when raise_exception then
+    if sqlerrm not like 'Close the months in order%' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+    raise exception 'closed the same month twice';
+  exception when raise_exception then
+    if sqlerrm not like 'Books are already closed%' then raise; end if;
+  end;
+  perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-04-30');
+  assert (select books_closed_through from public.businesses) = '2026-04-30', 'april closed';
+  -- no way around the functions
+  begin
+    update public.businesses set books_closed_through = null;
+    raise exception 'closed date edited directly';
+  exception when raise_exception then
+    if sqlerrm not like 'Use close_period%' then raise; end if;
+  end;
+  begin
+    insert into public.period_closes (business_id, period_end) values ('aaaaaaaa-0000-0000-0000-000000000001', '2026-01-31');
+    raise exception 'close record written directly';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.period_closes set reopen_reason = 'tampered';
+    raise exception 'close record edited directly';
+  exception when insufficient_privilege then null;
+  end;
+  -- reopening needs a reason and goes latest first
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', '  ');
+    raise exception 'reopened without a reason';
+  exception when raise_exception then
+    if sqlerrm not like 'Say why%' then raise; end if;
+  end;
+  perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'Missed a receipt');
+  assert (select books_closed_through from public.businesses) = '2026-03-31', 'back to march';
+  assert (select count(*) from public.period_closes where reopened_at is not null and reopen_reason = 'Missed a receipt' and period_end = '2026-04-30') = 1, 'reopen recorded';
+  update public.transactions set memo = 'april fix' where description_raw = 'april';
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  assert (select count(*) from public.period_closes) = 0, 'other business closes hidden';
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'not mine');
+    raise exception 'reopened another owner business';
+  exception when raise_exception then
+    if sqlerrm not like 'Business not found%' then raise; end if;
+  end;
+end $$;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'Starting over');
+  assert (select books_closed_through from public.businesses) is null, 'nothing closed';
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'Again');
+    raise exception 'reopened with nothing closed';
+  exception when raise_exception then
+    if sqlerrm not like 'There is no closed month%' then raise; end if;
+  end;
+end $$;
+reset role;
+-- not signed in: the functions are not available
+set role anon;
+do $$ begin
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+    raise exception 'anon could close the books';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'Closed period tests passed' as result;

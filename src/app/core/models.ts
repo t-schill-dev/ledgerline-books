@@ -26,6 +26,17 @@ export interface Business {
   created_at: string;
 }
 
+/** One time the books were closed through a month end; reopening fills the last two fields. */
+export interface PeriodClose {
+  id: Id;
+  business_id: Id;
+  period_end: string;
+  closed_by: Id | null;
+  closed_at: string;
+  reopened_at: string | null;
+  reopen_reason: string | null;
+}
+
 export type AccountType =
   | 'checking'
   | 'savings'
@@ -109,6 +120,8 @@ export interface Transaction {
   /** Posted until a reconciliation clears it. */
   status?: 'pending' | 'posted' | 'reconciled';
   reconciliation_id?: Id | null;
+  /** True when the amount is divided across lines in transaction_splits. */
+  is_split: boolean;
   deleted_at: string | null;
   created_at: string;
 }
@@ -124,6 +137,16 @@ export interface Reconciliation {
   created_by: Id | null;
   created_at: string;
   undone_at: string | null;
+}
+
+/** One line of a split transaction. Lines add up to the transaction's amount, to the cent. */
+export interface TransactionSplit {
+  id: Id;
+  transaction_id: Id;
+  category_id: Id;
+  amount: number;
+  business_use_pct: number;
+  memo: string | null;
 }
 
 export interface CategorizationRule {
@@ -209,6 +232,20 @@ export interface Backup {
   restore_tested_at: string | null;
 }
 
+/** An error the app reported from the browser (no personal data; see error-report.ts). */
+export interface ClientError {
+  id: Id;
+  business_id: Id;
+  user_id: Id;
+  source: 'window_error' | 'unhandled_rejection' | 'angular';
+  message: string;
+  stack: string | null;
+  route: string | null;
+  user_agent: string | null;
+  fingerprint: string;
+  created_at: string;
+}
+
 export interface EstimatedPayment {
   id: Id;
   business_id: Id;
@@ -250,6 +287,7 @@ export interface Tables {
   category_preferences: CategoryPreference;
   transactions: Transaction;
   reconciliations: Reconciliation;
+  transaction_splits: TransactionSplit;
   categorization_rules: CategorizationRule;
   files: FileRecord;
   transaction_files: TransactionFile;
@@ -258,6 +296,8 @@ export interface Tables {
   estimated_payments: EstimatedPayment;
   mileage_logs: MileageLog;
   backups: Backup;
+  client_errors: ClientError;
+  period_closes: PeriodClose;
   tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;

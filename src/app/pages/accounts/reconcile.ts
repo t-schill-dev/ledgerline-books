@@ -262,8 +262,7 @@ export class Reconcile {
     openTransactions(this.store.ledger(), this.id(), this.date()),
   );
   protected isLocked(t: { txn_date: string }): boolean {
-    const closed = this.store.business()?.books_closed_through;
-    return !!closed && t.txn_date <= closed;
+    return this.store.isLocked(t);
   }
   protected readonly selectable = computed(() => this.rows().filter((t) => !this.isLocked(t)));
   protected readonly endingCents = computed(() => parseBalance(this.ending()));

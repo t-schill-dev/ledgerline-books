@@ -29,6 +29,13 @@ export const APP_CONFIG = {
   minPasswordLength: 8,
   /** Signed-in sessions end after this many minutes without activity. */
   idleSignOutMinutes: 30,
+  /** Error reporting: the same error is sent at most once per this many minutes. */
+  errorDedupeMinutes: 10,
+  /** Error reporting: at most this many reports per minute, and per page load. */
+  errorsPerMinute: 5,
+  errorsPerSession: 30,
+  /** Settings shows this many of the newest reported errors. */
+  recentErrorsShown: 15,
   /** Longest category name accepted. */
   maxCategoryNameLength: 80,
 } as const;

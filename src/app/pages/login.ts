@@ -12,8 +12,9 @@ import { markActive } from '../core/activity';
 import { APP_CONFIG } from '../core/app-config';
 import { BooksStore } from '../core/books.store';
 import { startGuest } from '../core/guest';
+import { friendlyCodeError, isRecoveryCode, isTotpCode, totpDigits } from '../core/two-factor';
 
-type Mode = 'in' | 'up' | 'reset';
+type Mode = 'in' | 'up' | 'reset' | 'code';
 
 const TEXT: Record<Mode, { sub: string; submit: string }> = {
   in: { sub: 'Sign in to your books.', submit: 'Sign in' },
@@ -21,6 +22,10 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
   reset: {
     sub: 'Enter your email and we’ll send a link to choose a new password.',
     submit: 'Send reset link',
+  },
+  code: {
+    sub: 'One more step. Enter the 6-digit code from your authenticator app.',
+    submit: 'Continue',
   },
 };
 
@@ -46,18 +51,51 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
       <h1>Ledgerline</h1>
       <p class="sub">{{ text().sub }}</p>
     </div>
-    <div class="field">
-      <label for="email">Email</label>
-      <input
-        id="email"
-        name="email"
-        type="email"
-        autocomplete="email"
-        required
-        [(ngModel)]="email"
-      />
-    </div>
-    @if (mode() !== 'reset') {
+    @if (mode() !== 'code') {
+      <div class="field">
+        <label for="email">Email</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          required
+          [(ngModel)]="email"
+        />
+      </div>
+    }
+    @if (mode() === 'code') {
+      <div class="field">
+        @if (useRecovery()) {
+          <label for="rc">Recovery code</label>
+          <input
+            id="rc"
+            name="rc"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="a1b2-c3d4-e5f6-a7b8"
+            [(ngModel)]="code"
+          />
+          <p class="sub" style="margin:6px 0 0;font-size:12px">
+            A recovery code works one time and turns off your authenticator. You will set it up
+            again right after.
+          </p>
+        } @else {
+          <label for="otp">6-digit code</label>
+          <input
+            id="otp"
+            name="otp"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="7"
+            placeholder="123456"
+            [(ngModel)]="code"
+          />
+        }
+      </div>
+    }
+    @if (mode() !== 'reset' && mode() !== 'code') {
       <div class="field">
         <label for="pw">Password</label>
         <input
@@ -75,7 +113,14 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
       <div [class]="isError() ? 'err' : 'callout'" role="status">{{ message() }}</div>
     }
     <button class="btn primary" type="submit" [disabled]="busy()">{{ text().submit }}</button>
-    @if (mode() === 'in') {
+    @if (mode() === 'code') {
+      <button class="btn ghost" type="button" (click)="toggleRecovery()">
+        {{ useRecovery() ? 'Use my authenticator app instead' : 'I lost my authenticator app' }}
+      </button>
+      <button class="btn ghost" type="button" (click)="cancelCode()">
+        Use a different account
+      </button>
+    } @else if (mode() === 'in') {
       <button class="btn ghost" type="button" (click)="setMode('reset')">Forgot password?</button>
       <button class="btn ghost" type="button" (click)="setMode('up')">
         New here? Create a login
@@ -101,10 +146,15 @@ export class Login implements OnInit {
   protected readonly busy = signal(false);
   protected readonly message = signal('');
   protected readonly isError = signal(false);
+  protected code = '';
+  protected readonly useRecovery = signal(false);
 
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
     // A guest already has books in this tab; there's no login to show.
     if (this.store.isGuest) return void this.router.navigateByUrl('/');
+    // Password already accepted (for example after a reload): only the code is left.
+    await this.store.init();
+    if (this.store.user() && this.store.mfa().needsCode) this.mode.set('code');
     if (this.route.snapshot.queryParamMap.get('reason') === 'idle' || this.store.signedOutIdle())
       this.message.set(
         `You were signed out after ${APP_CONFIG.idleSignOutMinutes} minutes without activity.`,
@@ -114,6 +164,37 @@ export class Login implements OnInit {
   protected setMode(m: Mode): void {
     this.mode.set(m);
     this.message.set('');
+  }
+
+  protected toggleRecovery(): void {
+    this.useRecovery.update((v) => !v);
+    this.code = '';
+    this.message.set('');
+  }
+
+  /** Gives up on the code step: signs out so another account can sign in. */
+  protected async cancelCode(): Promise<void> {
+    await this.store.signOut();
+    this.code = '';
+    this.useRecovery.set(false);
+    this.setMode('in');
+  }
+
+  /** The second step: a code from the authenticator app, or a recovery code. */
+  private async submitCode(): Promise<void> {
+    if (this.useRecovery()) {
+      if (!isRecoveryCode(this.code))
+        throw new Error('A recovery code has 16 letters and numbers, like a1b2-c3d4-e5f6-a7b8.');
+      if (!(await this.store.backend.useRecoveryCode(this.code)))
+        throw new Error('That recovery code is not right, or it was already used.');
+      this.store.mfaTurnedOffByRecovery.set(true);
+    } else {
+      if (!isTotpCode(this.code)) throw new Error('Enter the 6 digits from your app.');
+      await this.store.backend.mfaVerify(totpDigits(this.code));
+    }
+    this.code = '';
+    await this.store.reload();
+    await this.router.navigateByUrl(this.store.mfaTurnedOffByRecovery() ? '/settings' : '/');
   }
 
   /** Reloads into guest mode; the guard then sets up the sample books. */
@@ -126,9 +207,13 @@ export class Login implements OnInit {
     this.busy.set(true);
     this.message.set('');
     try {
-      if (this.mode() === 'in') {
+      if (this.mode() === 'code') {
+        await this.submitCode();
+      } else if (this.mode() === 'in') {
         await this.store.signIn(this.email, this.password);
-        await this.router.navigateByUrl('/');
+        this.password = '';
+        if (this.store.mfa().needsCode) this.mode.set('code');
+        else await this.router.navigateByUrl('/');
       } else if (this.mode() === 'reset') {
         await this.store.backend.sendPasswordReset(
           this.email.trim(),
@@ -151,7 +236,13 @@ export class Login implements OnInit {
       }
     } catch (e) {
       this.isError.set(true);
-      this.message.set(e instanceof Error ? e.message : 'Something went wrong');
+      this.message.set(
+        this.mode() === 'code'
+          ? friendlyCodeError(e)
+          : e instanceof Error
+            ? e.message
+            : 'Something went wrong',
+      );
     } finally {
       this.busy.set(false);
     }

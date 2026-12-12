@@ -108,4 +108,99 @@ describe('LocalBackend', () => {
       await expect(db.update('transactions', t1.id, { amount: -1 })).resolves.toBeTruthy();
     });
   });
+  describe('splits', () => {
+    it('saves lines that add up, marks the transaction and removes them again', async () => {
+      const [b] = await db.insert('businesses', [{ owner_id: 'u1', legal_name: 'TRTS LLC' }]);
+      const [t] = await db.insert('transactions', [
+        { business_id: b.id, account_id: 'a', txn_date: '2026-06-10', amount: -100.1 },
+      ]);
+      const line = (amount: number) => ({
+        category_id: 'c',
+        amount,
+        business_use_pct: 100,
+        memo: null,
+      });
+      await expect(db.setSplits(t.id, [line(-60.05), line(-40.04)])).rejects.toThrow(/add up/);
+      await expect(db.setSplits(t.id, [line(-100.1)])).rejects.toThrow(/at least two/);
+      expect(await db.select('transaction_splits')).toEqual([]);
+      await db.setSplits(t.id, [line(-60.05), line(-40.05)]);
+      const [saved] = await db.select('transactions');
+      expect(saved.is_split).toBe(true);
+      expect(saved.review_status).toBe('reviewed');
+      expect(await db.select('transaction_splits', { transaction_id: t.id })).toHaveLength(2);
+      await db.setSplits(t.id, [line(-50.05), line(-30), line(-20.05)]);
+      expect(await db.select('transaction_splits')).toHaveLength(3);
+      await db.setSplits(t.id, []);
+      expect((await db.select('transactions'))[0].is_split).toBe(false);
+      expect(await db.select('transaction_splits')).toEqual([]);
+    });
+  });
+  describe('closing the books', () => {
+    const txn = (
+      business_id: string,
+      account_id: string,
+      txn_date: string,
+      review = 'reviewed',
+    ) => ({
+      business_id,
+      account_id,
+      txn_date,
+      amount: -10,
+      review_status: review as 'reviewed' | 'needs_review',
+    });
+    let bid: string;
+    let aid: string;
+    beforeEach(async () => {
+      [{ id: bid }] = await db.insert('businesses', [{ owner_id: 'u1', legal_name: 'TRTS LLC' }]);
+      [{ id: aid }] = await db.insert('accounts', [
+        { business_id: bid, name: 'Checking', type: 'checking' },
+      ]);
+    });
+    const closedThrough = async () => (await db.select('businesses'))[0].books_closed_through;
+
+    it('closes a month, locks its transactions and reopens with a reason', async () => {
+      const [mar] = await db.insert('transactions', [txn(bid, aid, '2026-03-10')]);
+      const [apr] = await db.insert('transactions', [txn(bid, aid, '2026-04-10')]);
+      await db.closePeriod(bid, '2026-03-31');
+      expect(await closedThrough()).toBe('2026-03-31');
+      await expect(db.update('transactions', mar.id, { memo: 'x' })).rejects.toThrow(
+        /Books are closed/,
+      );
+      await expect(db.insert('transactions', [txn(bid, aid, '2026-03-20')])).rejects.toThrow(
+        /closed/,
+      );
+      await expect(db.update('transactions', apr.id, { txn_date: '2026-03-02' })).rejects.toThrow(
+        /closed/,
+      );
+      await expect(db.update('transactions', apr.id, { memo: 'ok' })).resolves.toBeTruthy();
+      await expect(db.reopenPeriod(bid, ' ')).rejects.toThrow(/why/);
+      await db.reopenPeriod(bid, 'Missed a receipt');
+      expect(await closedThrough()).toBeNull();
+      const [row] = await db.select('period_closes');
+      expect(row.reopen_reason).toBe('Missed a receipt');
+      expect(row.reopened_at).toBeTruthy();
+      await expect(db.update('transactions', mar.id, { memo: 'x' })).resolves.toBeTruthy();
+      await expect(db.reopenPeriod(bid, 'again')).rejects.toThrow(/no closed month/);
+    });
+
+    it('closes one month at a time and not while transactions wait for review', async () => {
+      await db.insert('transactions', [txn(bid, aid, '2026-03-10', 'needs_review')]);
+      await expect(db.closePeriod(bid, '2026-03-31')).rejects.toThrow(/still need review/);
+      await expect(db.closePeriod(bid, '2026-03-15')).rejects.toThrow(/last day/);
+      await db.update('transactions', (await db.select('transactions'))[0].id, {
+        review_status: 'reviewed',
+      });
+      await db.closePeriod(bid, '2026-03-31');
+      await expect(db.closePeriod(bid, '2026-05-31')).rejects.toThrow(/in order/);
+      await db.closePeriod(bid, '2026-04-30');
+      await db.reopenPeriod(bid, 'Fixing April');
+      expect(await closedThrough()).toBe('2026-03-31');
+    });
+
+    it('does not let the closed date be edited directly', async () => {
+      await expect(
+        db.update('businesses', bid, { books_closed_through: '2026-01-31' }),
+      ).rejects.toThrow(/close_period/);
+    });
+  });
 });

@@ -15,3 +15,13 @@ do $$ begin
   if not exists (select from pg_roles where rolname = 'anon') then create role anon; end if;
 end $$;
 grant usage on schema public, auth, storage to authenticated;
+
+-- Two-factor tests: the JWT claims and the MFA factors table that Supabase Auth provides.
+create or replace function auth.jwt() returns jsonb language sql stable as
+  $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+create table if not exists auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  factor_type text not null default 'totp',
+  status text not null default 'unverified'
+);
