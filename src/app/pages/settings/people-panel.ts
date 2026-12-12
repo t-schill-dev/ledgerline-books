@@ -110,10 +110,10 @@ import { Toast } from '../../shared/toast.service';
             <div class="err" role="alert" style="margin-top:8px">{{ error() }}</div>
           }
           <p class="sub" style="font-size:12px;margin:8px 0 0">
-            Ledgerline does not send an email. Tell them to open the app, create a login with
-            exactly this address (or sign in if they have one), and confirm their email. They then
-            see your invitation and accept it. It expires in 14 days. Check the address: whoever
-            signs in with it can accept.
+            Ledgerline does not send an email, and nobody can create a login from the app. If they
+            have no login yet, add it first in the Supabase dashboard (Authentication, Users, Add
+            user) with exactly this address. They then sign in and see your invitation and accept
+            it. It expires in 14 days. Check the address: whoever signs in with it can accept.
           </p>
         </form>
       }
