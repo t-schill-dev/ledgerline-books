@@ -63,8 +63,8 @@ export class ConnectorPanel {
   }
 
   protected async revoke(id: string): Promise<void> {
-    if (!confirm('Disconnect Claude? It will stop being able to see your books.')) return;
+    if (!confirm('Disconnect this connection? It will stop being able to see your books.')) return;
     await this.store.revokeConnector(id);
-    this.toast.show('Claude disconnected');
+    this.toast.show('Disconnected');
   }
 }

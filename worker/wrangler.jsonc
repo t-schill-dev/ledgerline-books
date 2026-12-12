@@ -15,6 +15,8 @@
     "FEATURE_DOCUMENTS": "false",
     "FEATURE_BANK_FEED": "false",
     "FEATURE_MCP": "false",
+    // Lets the TRTS hub read the books over HTTP with a read-only token the owner makes in Settings.
+    "FEATURE_HUB_API": "false",
     // Where the Books app lives; the connector sends the owner there to approve a connection.
     "APP_URL": "",
     "MCP_RATE_LIMIT_PER_MINUTE": "60",

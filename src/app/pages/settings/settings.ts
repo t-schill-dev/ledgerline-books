@@ -28,6 +28,7 @@ import { CategoryManager } from './category-manager';
 import { openPlaidLink } from '../../core/plaid-connect';
 import { AiPanel } from './ai-panel';
 import { ConnectorPanel } from './connector-panel';
+import { HubPanel } from './hub-panel';
 import { PasswordPanel } from './password-panel';
 import { RecentErrorsPanel } from './recent-errors-panel';
 import { TwoFactorPanel } from './two-factor-panel';
@@ -57,6 +58,7 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
     RecentErrorsPanel,
     AiPanel,
     ConnectorPanel,
+    HubPanel,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.html',

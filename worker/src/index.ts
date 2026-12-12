@@ -4,6 +4,7 @@ import { disconnect, enroll, linkToken, syncNow, webhook } from './bankfeed';
 import { categorize, Deps } from './categorize';
 import { readDocument } from './documents';
 import { authenticateMcp, handleRpc } from './mcp';
+import { createHubToken, hubRead, isHubRoute } from './hubapi';
 import {
   approve,
   authorize,
@@ -66,6 +67,13 @@ export function createHandler(make: (env: Env) => Services) {
         if (raw.length > 1_000_000) throw new HttpError(413, 'too_big', 'Too big.');
         const out = await webhook(env, serviceDb(), bank, raw, request.headers.get('plaid-verification'));
         return json(out, 200, cors);
+      }
+
+      // ---- The TRTS hub reads the books with a read-only token. Off unless FEATURE_HUB_API.
+      if (isHubRoute(url.pathname)) {
+        if (request.method !== 'GET')
+          return json({ error: { code: 'method_not_allowed', message: 'Use GET.' } }, 405, { allow: 'GET' });
+        return json(await hubRead(env, serviceDb(), request, svc.now()), 200, { 'cache-control': 'no-store' });
       }
 
       // ---- claude.ai connector (OAuth 2.1 with PKCE, then JSON-RPC over HTTP). Off unless FEATURE_MCP.
@@ -178,6 +186,14 @@ export function createHandler(make: (env: Env) => Services) {
           await linkToken(env, db, serviceDb(), bank, caller, body, `${url.origin}/webhooks/plaid`),
           200,
           cors,
+        );
+      }
+      if (url.pathname === '/v1/hub/token' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(
+          await createHubToken(env, db, serviceDb(), caller, svc.now(), body),
+          200,
+          { ...cors, 'cache-control': 'no-store' },
         );
       }
       if (url.pathname === '/v1/bank/enroll' && request.method === 'POST') {

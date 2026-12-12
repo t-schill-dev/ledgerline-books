@@ -312,6 +312,27 @@ interface RpcRequest {
 }
 const rpcError = (id: RpcRequest['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
+/**
+ * Runs one read-only tool for the plain HTTP API (the TRTS hub). Write tools are never reachable
+ * here, whatever the token says.
+ */
+export async function runReadTool(
+  svc: Db,
+  s: McpSession,
+  name: string,
+  args: Record<string, unknown>,
+  now: Date,
+): Promise<unknown> {
+  const tool = TOOLS.find((t) => t.name === name && !t.write);
+  if (!tool) throw new HttpError(404, 'not_found', 'Not found.');
+  try {
+    return (await tool.run(svc, s, args, now)).result;
+  } catch (e) {
+    if (e instanceof ToolError) throw new HttpError(400, 'bad_request', e.message);
+    throw e;
+  }
+}
+
 /** Handles one JSON-RPC message. Returns null for notifications. */
 export async function handleRpc(
   env: Env,

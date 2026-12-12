@@ -156,3 +156,13 @@ Cost: the connector itself calls no paid API from the worker (Claude on claude.a
 ## Tests
 
 `cd worker && npm test` runs the worker tests (mock Claude, mock database). The root `npm test` covers the app side. `npm run test:db` covers the new table's row-level security.
+
+## TRTS hub access (read-only API)
+
+Lets the TRTS hub read these books over HTTP with a token. Off by default (`FEATURE_HUB_API`).
+
+- The owner (only the owner) presses "Create a hub token" in Settings → TRTS hub access. The token starts with `llb_`, is shown once, lasts a year, and only its SHA-256 hash is stored, in the `mcp_tokens` table next to the Claude connections (client name "TRTS Hub", scope read). It is listed and switched off under Settings → Claude connector. No database change was needed.
+- The hub calls `GET <worker address>/api/v1/<path>` with `Authorization: Bearer llb_...`. Paths: `summary` (`from`, `to`), `transactions` (`from`, `to`, `review_status`, `search`, `limit`), `review-queue`, `accounts`, `categories`. Amounts are in dollars, negative is money out.
+- Read only: there is no path that writes, and only GET is accepted. A Claude connector token cannot be used here, and a hub token does nothing on `/mcp`.
+- The token decides the business; a `business_id` in the query is ignored.
+- Settings: `FEATURE_HUB_API` = `"true"` and the worker secrets the bank feed already needs (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). Keep the token in the hub's secret store, never in the repository or in chat.

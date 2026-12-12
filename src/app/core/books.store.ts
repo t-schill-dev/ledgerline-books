@@ -87,6 +87,8 @@ export class BooksStore {
   /** The claude.ai connector can be offered: the build knows the worker address. */
   readonly mcpConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
   readonly mcpUrl = environment.aiApiUrl ? `${environment.aiApiUrl}/mcp` : '';
+  /** Where the TRTS hub reads the books (read-only, with a token made in Settings). */
+  readonly hubApiUrl = environment.aiApiUrl ? `${environment.aiApiUrl}/api/v1` : '';
   /** Claude help is only offered when the build knows the AI worker and the owner turned it on. */
   readonly aiAvailable = computed(
     () => !this.isDemo && !!environment.aiApiUrl && !!this.aiSettings()?.ai_enabled,
@@ -782,6 +784,13 @@ export class BooksStore {
   async revokeConnector(id: string): Promise<void> {
     const t = await this.backend.update('mcp_tokens', id, { revoked_at: new Date().toISOString() });
     this.mcpTokens.update((l) => l.map((x) => (x.id === id ? t : x)));
+  }
+
+  /** Makes a read-only token for the TRTS hub and reloads the connection list. */
+  async createHubToken(): Promise<{ token: string; expires_at: string }> {
+    const out = await this.aiClient().createHubToken(this.requireBusiness().id);
+    await this.reload();
+    return out;
   }
 
   aiUsage() {
