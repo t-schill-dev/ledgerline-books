@@ -256,6 +256,67 @@ do $$ begin
   assert (select count(*) from public.business_members where business_id = 'aaaaaaaa-0000-0000-0000-000000000005') = 2, 'outsider removed nobody';
 end $$;
 
+-- ---- assistant with the features added after roles: errors, reconciliation, closing, splits
+set role authenticated;
+set request.jwt.claim.sub = '66666666-6666-6666-6666-666666666666';
+do $$ begin
+  insert into public.client_errors (business_id, source, message, fingerprint)
+    values ('aaaaaaaa-0000-0000-0000-000000000005', 'window_error', 'assistant saw a problem', 'fp-assistant');
+  assert (select count(*) from public.client_errors where business_id = 'aaaaaaaa-0000-0000-0000-000000000005') = 1, 'assistant reports and reads errors';
+  -- reconciling is bookkeeping work: assistants may do it
+  perform public.reconcile_account('bbbbbbbb-0000-0000-0000-000000000005', '2026-04-30', -42, array[
+    'eeeeeeee-0000-0000-0000-000000000005', 'eeeeeeee-0000-0000-0000-000000000006']::uuid[]);
+  assert (select count(*) from public.reconciliations where business_id = 'aaaaaaaa-0000-0000-0000-000000000005') = 1, 'assistant reconciles and reads it';
+  -- closing and reopening the books is owner-only
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000005', '2026-04-30');
+    raise exception 'assistant closed the books';
+  exception when others then
+    if sqlerrm not like 'Business not found%' then raise; end if;
+  end;
+  update public.businesses set books_closed_through = '2026-04-30' where id = 'aaaaaaaa-0000-0000-0000-000000000005';
+  assert (select books_closed_through from public.businesses) is null, 'lock date untouched by assistant';
+end $$;
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+update public.transactions set review_status = 'reviewed' where business_id = 'aaaaaaaa-0000-0000-0000-000000000005';
+do $$ begin perform public.close_period('aaaaaaaa-0000-0000-0000-000000000005', '2026-04-30'); end $$;
+reset role;
+
+-- the owner's lock applies to the assistant too (the trigger can read the lock date)
+set role authenticated;
+set request.jwt.claim.sub = '66666666-6666-6666-6666-666666666666';
+do $$ begin
+  assert (select books_closed_through from public.businesses) = '2026-04-30', 'assistant sees the lock date';
+  begin
+    update public.transactions set memo = 'late change' where id = 'eeeeeeee-0000-0000-0000-000000000006';
+    raise exception 'assistant edited a closed month';
+  exception when others then
+    if sqlerrm not like 'Books are closed%' then raise; end if;
+  end;
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000005', 'assistant tries');
+    raise exception 'assistant reopened the books';
+  exception when others then
+    if sqlerrm not like 'Business not found%' then raise; end if;
+  end;
+end $$;
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+do $$ begin
+  perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000005', 'roles test cleanup');
+  perform public.undo_reconciliation(id) from public.reconciliations
+   where business_id = 'aaaaaaaa-0000-0000-0000-000000000005' and undone_at is null;
+end $$;
+do $$ begin
+  assert (select books_closed_through from public.businesses) is null, 'owner reopened';
+end $$;
+reset role;
+
 -- ---- a second assistant joins, then the owner removes the first one
 set role authenticated;
 set request.jwt.claim.sub = '99999999-9999-9999-9999-999999999999';
@@ -304,5 +365,10 @@ end $$;
 reset role;
 do $$ begin
   assert (select count(*) from public.business_members where business_id = 'aaaaaaaa-0000-0000-0000-000000000005') = 1, 'only the owner is left';
+end $$;
+do $$ begin
+  assert (select count(*) from pg_policies where policyname = 'mfa_required'
+            and tablename in ('reconciliations','client_errors','business_members','business_invites')) = 4,
+    'two-step rule covers the later tables';
 end $$;
 select 'Roles tests passed' as result;

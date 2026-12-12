@@ -1,6 +1,6 @@
 <app-page-head
   title="Reports"
-  sub="Schedule C summary and year-end lists. Have your CPA review before filing."
+  sub="Schedule C summary, quarterly tax payments and year-end lists. Estimates for your CPA to review before filing."
 >
   <select aria-label="Tax year" class="btn" [ngModel]="year()" (ngModelChange)="year.set(+$event)">
     @for (y of years(); track y) {
@@ -236,4 +236,8 @@
       }
     </div>
   </div>
+</div>
+
+<div id="quarterly" style="margin-top: 18px">
+  <app-safe-harbor [plan]="plan" [year]="year()" [exports]="true" />
 </div>
