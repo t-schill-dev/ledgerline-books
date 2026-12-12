@@ -107,9 +107,6 @@ export class LocalBackend implements Backend {
   async signIn(): Promise<AuthUser> {
     return DEMO_USER;
   }
-  async signUp(): Promise<AuthUser> {
-    return DEMO_USER;
-  }
   async signOut(): Promise<void> {}
   async accessToken(): Promise<string | null> {
     return null;

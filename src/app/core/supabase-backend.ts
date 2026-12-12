@@ -28,13 +28,6 @@ export class SupabaseBackend implements Backend {
     return { id: data.user.id, email: data.user.email ?? null };
   }
 
-  async signUp(email: string, password: string): Promise<AuthUser | null> {
-    const { data, error } = await this.db.auth.signUp({ email, password });
-    if (error) throw error;
-    // With email confirmation on, there is no session until the link is clicked.
-    return data.session && data.user ? { id: data.user.id, email: data.user.email ?? null } : null;
-  }
-
   async signOut(): Promise<void> {
     await this.db.auth.signOut();
   }

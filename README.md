@@ -15,7 +15,7 @@ Since 25 November 2026 Ledgerline is the **Books** part of the business hub, but
 
 The owner can give an **assistant** full access to the books through the assistant's own login (Settings → People with access). Nobody shares a password.
 
-- Invite: the owner enters an email address. Ledgerline does not send email; the owner tells the assistant to sign up (or sign in) with exactly that address and confirm it. The assistant then sees the invitation and accepts it. Invitations last 14 days and the owner can cancel them. The address must match the confirmed login email, so check it for typos.
+- Invite: the owner enters an email address. Ledgerline does not send email; the owner first adds the assistant's login in the Supabase dashboard (Authentication, Users, Add user), because the app has no sign-up, then tells them to sign in with exactly that address. The assistant then sees the invitation and accepts it. Invitations last 14 days and the owner can cancel them. The address must match the confirmed login email, so check it for typos.
 - Assistants can read and change everything in the books: transactions, accounts, files, rules, categories, mileage, reports, imports, and the files in storage. They can read the owner's tax profile (the estimate needs it).
 - Only the owner can change the business and tax settings, see backups, invite or remove people, or delete the business. An assistant can leave on their own. Removing someone ends their access immediately.
 - Each person manages their own password and two-step sign-in. The audit log records who made each change (user id and role: owner or assistant).

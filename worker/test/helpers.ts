@@ -1,3 +1,4 @@
+import { fakePlaid } from './bankfake';
 import { ClaudeClient, ClaudeRequest, ClaudeResult } from '../src/claude';
 import { Env } from '../src/env';
 import { createHandler } from '../src/index';
@@ -121,7 +122,7 @@ export function appFor(env: Env, fake: Fake, claude: ClaudeClient, userId: strin
     },
     claude,
     fetch: fake.fetch,
-    teller: { listAccounts: async () => [], listTransactions: async () => [] },
+    plaid: fakePlaid({ accounts: [], txns: [] }).api,
     now: () => NOW,
   }));
   type Res = Omit<Response, 'json'> & { json(): Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any

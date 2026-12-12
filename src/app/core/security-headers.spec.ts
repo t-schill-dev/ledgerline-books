@@ -27,7 +27,7 @@ describe('public/_headers', () => {
   });
 
   it('lets scripts load only from this site and the optional bank connect script', () => {
-    expect(directive('script-src')).toBe("'self' https://cdn.teller.io");
+    expect(directive('script-src')).toBe("'self' https://cdn.plaid.com");
   });
 
   it('allows the Supabase project and nothing else for data', () => {
