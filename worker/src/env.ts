@@ -21,6 +21,8 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY?: string;
   BANK_FIRST_SYNC_DAYS?: string;
   FEATURE_MCP?: string;
+  /** Lets the TRTS hub read the books over HTTP with a token the owner makes. Off by default. */
+  FEATURE_HUB_API?: string;
   /** Random secret that signs sign-in requests and one-time codes for the connector (secret). */
   MCP_SIGNING_SECRET?: string;
   /** Address of the Books app (where the owner approves a connection), e.g. https://books.example.com */

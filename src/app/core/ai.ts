@@ -136,6 +136,14 @@ export class AiClient {
     });
   }
 
+  /** Makes a read-only token for the TRTS hub. Shown once; only its hash is kept. */
+  createHubToken(businessId: string): Promise<{ token: string; expires_at: string }> {
+    return this.call('/v1/hub/token', {
+      method: 'POST',
+      body: JSON.stringify({ business_id: businessId }),
+    });
+  }
+
   bankSync(connectionId: string): Promise<SyncReply | { skipped: 'recent' }> {
     return this.call('/v1/bank/sync', {
       method: 'POST',
