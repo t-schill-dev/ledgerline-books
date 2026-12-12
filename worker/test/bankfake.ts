@@ -91,7 +91,7 @@ export const ENV_BANK: Env = {
   FEATURE_BANK_FEED: 'true',
   PLAID_CLIENT_ID: 'client-id',
   PLAID_SECRET: 'plaid-secret',
-  PLAID_ENV: 'sandbox',
+  PLAID_API_URL: 'https://plaid.example.test',
   // 32 bytes of 0x01, base64
   BANK_TOKEN_KEY: btoa(String.fromCharCode(...new Array(32).fill(1))),
   ALLOWED_ORIGINS: '',

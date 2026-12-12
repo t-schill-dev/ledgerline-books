@@ -1,35 +1,26 @@
 // Ledgerline AI worker: Claude features and (later PRs) the bank feed and the claude.ai connector.
 // Everything is OFF by default. Nothing here calls a paid API until the owner sets the
-// secrets AND turns the switches below on. See docs/claude-features.md.
+// secrets AND turns the switches on. See docs/claude-features.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ledgerline-ai",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
-  "vars": {
-    // Master switch. Nothing runs unless this is "true".
-    "AI_ENABLED": "false",
-    // One switch per feature, each also needs the master switch and the business's own setting.
-    "FEATURE_CATEGORIZE": "false",
-    "FEATURE_DOCUMENTS": "false",
-    "FEATURE_BANK_FEED": "false",
-    "FEATURE_MCP": "false",
-    // Lets the TRTS hub read the books over HTTP with a read-only token the owner makes in Settings.
-    "FEATURE_HUB_API": "false",
-    // Where the Books app lives; the connector sends the owner there to approve a connection.
-    "APP_URL": "",
-    "MCP_RATE_LIMIT_PER_MINUTE": "60",
-    "PLAID_ENV": "sandbox",
-    // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
-    "ALLOWED_ORIGINS": "",
-    // Calls per minute per business, and the most transactions sent in one call.
-    "RATE_LIMIT_PER_MINUTE": "6",
-    "MAX_BATCH": "20"
-  }
+  // Settings are NOT kept in this file. Set them in Cloudflare (Settings, Variables and secrets),
+  // so no address or on/off switch is written in code. This keeps what you set there on every deploy.
+  "keep_vars": true
+  //
+  // Variables (type Text). Anything not set is off, or uses a safe built-in limit:
+  //   FEATURE_BANK_FEED, FEATURE_HUB_API, FEATURE_CATEGORIZE, FEATURE_DOCUMENTS, FEATURE_MCP
+  //     = "true" to turn a feature on. AI_ENABLED = "true" is also needed for the Claude features.
+  //   APP_URL (the Books address), ALLOWED_ORIGINS (comma separated Books addresses),
+  //   PLAID_API_URL (Plaid's sandbox or production address),
+  //   MCP_ALLOWED_REDIRECTS (claude.ai connector only),
+  //   optional numbers: RATE_LIMIT_PER_MINUTE, MAX_BATCH, MCP_RATE_LIMIT_PER_MINUTE, BANK_FIRST_SYNC_DAYS
+  //
   // Secrets are not stored here. Set them with `npx wrangler secret put <NAME>`:
   //   ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
   // Bank feed only (Plaid): SUPABASE_SERVICE_ROLE_KEY, PLAID_CLIENT_ID, PLAID_SECRET, BANK_TOKEN_KEY
-  // PLAID_ENV above is "sandbox" (fake banks) or "production" (real banks).
   // claude.ai connector only: SUPABASE_SERVICE_ROLE_KEY, MCP_SIGNING_SECRET
 }

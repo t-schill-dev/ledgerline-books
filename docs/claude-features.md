@@ -52,7 +52,7 @@ Nothing below is done by the code. The owner does each step.
    npx wrangler secret put SUPABASE_ANON_KEY   # the publishable key (public by design)
    ```
    If the Supabase project still signs tokens with the legacy shared secret, also set `SUPABASE_JWT_SECRET`. Projects with signing keys do not need it.
-3. **Set the switches** in `worker/wrangler.jsonc`: `AI_ENABLED` and `FEATURE_CATEGORIZE` to `"true"`, and `ALLOWED_ORIGINS` to the app's address (for example `https://books.example.com`). Then `npx wrangler deploy`.
+3. **Set the switches** as Text variables in the Cloudflare dashboard (Settings, Variables and secrets), not in code: `AI_ENABLED` and `FEATURE_CATEGORIZE` to `true`, and `ALLOWED_ORIGINS` to the app's address (for example `https://books.example.com`). `wrangler.jsonc` has `keep_vars` on, so they survive every deploy.
 4. **Point the app at the worker**: set `AI_API_URL` (the worker's address) as a build variable for the app, and rebuild. Without it the app shows no Claude features.
 5. **Turn it on in the app**: Settings → Claude help → tick the box, choose a monthly limit, Save.
 
@@ -74,7 +74,7 @@ The demo (guest and local) never shows Claude features and never contacts the wo
 - The worker sends the file to Claude Sonnet 5.5 and returns draft rows. A receipt or invoice gives one row (the grand total). A statement gives one row per transaction. Amounts and dates are checked in code; a row that cannot be read is left out and the dialog says so. A total that does not match the lines is flagged.
 - The owner edits each row and ticks the ones to keep. They are added as **waiting** transactions (source `upload`, `needs_review`), and the document is filed under "Expenses/Needs a folder" and linked to them. Rules and past matches still suggest categories. Nothing is filed as reviewed.
 - Cost: a photo of a receipt is a few cents at most. A multi-page statement PDF costs more because pages count as input; the monthly cap blocks a call that could go over.
-- Switch on with `FEATURE_DOCUMENTS` set to `"true"` in `worker/wrangler.jsonc` (plus the steps above).
+- Switch on with `FEATURE_DOCUMENTS` set to `true` as a dashboard variable (plus the steps above).
 - Not done: splitting one PDF with many receipts, duplicate detection against existing transactions (the usual `account_id` + `external_id` check does not apply to read documents), and OCR for handwriting beyond what Claude can read.
 
 ## Bank feed (Plaid)
@@ -84,7 +84,7 @@ A read-only feed of posted bank and card transactions into the review queue. Off
 **What the owner needs first (not provided by this repository)**
 
 - A Plaid account (https://dashboard.plaid.com/signup). For US and Canadian teams created on or after 15 April 2026, Plaid's **Trial plan** is free: real bank data, up to **10 connections for good** (removing one does not free a slot). It includes Transactions. Most applications are approved automatically after identity verification. Beyond 10 connections, or if the team already has a Production application, a paid plan applies (Plaid does not publish the prices). Check https://plaid.com/docs/account/billing/ before relying on this.
-- From the dashboard: the **client id** and the **secret** for the environment you use (Sandbox uses fake banks; Trial plan connections use Production keys and `PLAID_ENV=production`).
+- From the dashboard: the **client id** and the **secret** for the environment you use (Sandbox uses fake banks; Trial plan connections use Production keys and Plaid's production address).
 
 **How it works**
 
@@ -99,7 +99,7 @@ Signs: Plaid reports money leaving an account, and card purchases, as positive. 
 **Secrets and settings** (set by the owner in Cloudflare; never pasted in chat)
 
 - Secrets: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `BANK_TOKEN_KEY` (32 random bytes, base64: `openssl rand -base64 32`). The service role key is used only for the webhook and for the token table. Keep the token key in a password manager: without it, stored tokens cannot be read and each bank must be connected again.
-- Worker settings: `FEATURE_BANK_FEED` = `"true"`, `PLAID_ENV` = `sandbox` or `production`.
+- Worker variables (Text, in the Cloudflare dashboard, not in code): `FEATURE_BANK_FEED` = `true`, `PLAID_API_URL` = Plaid's sandbox address (`https://sandbox.plaid.com`) or production address (`https://production.plaid.com`).
 - App build variable: `AI_API_URL` (the worker address). No Plaid key goes in the app.
 - Plaid dashboard: nothing to register for the webhook. The worker passes its own address with each link token.
 - Migration `20261212000009_bank_feed.sql` (token table, one connection per bank). No new migration was needed for Plaid.
@@ -141,7 +141,7 @@ Lets the owner ask Claude on claude.ai about the books (and have Claude suggest 
 
 1. Apply migrations `20261212000010_mcp_tokens.sql` and `20261212000011_mcp_transaction_guard.sql`.
 2. Secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `MCP_SIGNING_SECRET` (`openssl rand -base64 48`).
-3. In `worker/wrangler.jsonc` set `FEATURE_MCP` to `"true"`, `APP_URL` to the Books address and `ALLOWED_ORIGINS` to the same; deploy.
+3. As dashboard variables set `FEATURE_MCP` to `true`, `APP_URL` to the Books address, `ALLOWED_ORIGINS` to the same, and `MCP_ALLOWED_REDIRECTS` to claude.ai's callback addresses (`https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback`); deploy.
 4. Build the app with `AI_API_URL`. Settings then shows "Claude connector" with the address to paste.
 5. In claude.ai: Settings, Connectors, Add custom connector, paste the address. Custom connectors may need a paid Claude plan: check your plan.
 
@@ -165,4 +165,4 @@ Lets the TRTS hub read these books over HTTP with a token. Off by default (`FEAT
 - The hub calls `GET <worker address>/api/v1/<path>` with `Authorization: Bearer llb_...`. Paths: `summary` (`from`, `to`), `transactions` (`from`, `to`, `review_status`, `search`, `limit`), `review-queue`, `accounts`, `categories`. Amounts are in dollars, negative is money out.
 - Read only: there is no path that writes, and only GET is accepted. A Claude connector token cannot be used here, and a hub token does nothing on `/mcp`.
 - The token decides the business; a `business_id` in the query is ignored.
-- Settings: `FEATURE_HUB_API` = `"true"` and the worker secrets the bank feed already needs (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). Keep the token in the hub's secret store, never in the repository or in chat.
+- Variable: `FEATURE_HUB_API` = `true` and the worker secrets the bank feed already needs (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). Keep the token in the hub's secret store, never in the repository or in chat.
