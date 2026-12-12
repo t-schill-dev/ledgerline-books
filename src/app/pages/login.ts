@@ -9,17 +9,15 @@ import {
 import { FormsModule } from '@angular/forms';
 import { PasswordInput } from '../shared/password-input';
 import { ActivatedRoute, Router } from '@angular/router';
-import { markActive } from '../core/activity';
 import { APP_CONFIG } from '../core/app-config';
 import { BooksStore } from '../core/books.store';
 import { startGuest } from '../core/guest';
 import { friendlyCodeError, isRecoveryCode, isTotpCode, totpDigits } from '../core/two-factor';
 
-type Mode = 'in' | 'up' | 'reset' | 'code';
+type Mode = 'in' | 'reset' | 'code';
 
 const TEXT: Record<Mode, { sub: string; submit: string }> = {
   in: { sub: 'Sign in to your books.', submit: 'Sign in' },
-  up: { sub: 'Create your login.', submit: 'Create account' },
   reset: {
     sub: 'Enter your email and we’ll send a link to choose a new password.',
     submit: 'Send reset link',
@@ -104,7 +102,7 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
           name="pw"
           [minLength]="minLength"
           [required]="true"
-          [autocomplete]="mode() === 'in' ? 'current-password' : 'new-password'"
+          autocomplete="current-password"
           [(value)]="password"
         />
       </div>
@@ -122,9 +120,6 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
       </button>
     } @else if (mode() === 'in') {
       <button class="btn ghost" type="button" (click)="setMode('reset')">Forgot password?</button>
-      <button class="btn ghost" type="button" (click)="setMode('up')">
-        New here? Create a login
-      </button>
       <div class="guest">
         <button class="btn" type="button" (click)="tryAsGuest()">Try it with sample data</button>
         <p class="sub">No login needed. Made-up books, kept in this tab only.</p>
@@ -222,17 +217,6 @@ export class Login implements OnInit {
         this.isError.set(false);
         // Same answer whether or not the address has a login, so it can't be used to probe.
         this.message.set('If that email has a login, a reset link is on its way.');
-      } else {
-        const user = await this.store.backend.signUp(this.email, this.password);
-        if (user) {
-          markActive();
-          await this.store.reload();
-          await this.router.navigateByUrl('/');
-        } else {
-          this.isError.set(false);
-          this.message.set('Check your email for a confirmation link, then sign in.');
-          this.mode.set('in');
-        }
       }
     } catch (e) {
       this.isError.set(true);

@@ -37,7 +37,6 @@ export interface Backend {
 
   currentUser(): Promise<AuthUser | null>;
   signIn(email: string, password: string): Promise<AuthUser>;
-  signUp(email: string, password: string): Promise<AuthUser | null>;
   signOut(): Promise<void>;
   /** The signed-in user's access token for the AI worker; null in demo mode. */
   accessToken(): Promise<string | null>;
