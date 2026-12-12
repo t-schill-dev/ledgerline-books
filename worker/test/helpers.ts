@@ -121,6 +121,7 @@ export function appFor(env: Env, fake: Fake, claude: ClaudeClient, userId: strin
     },
     claude,
     fetch: fake.fetch,
+    teller: { listAccounts: async () => [], listTransactions: async () => [] },
     now: () => NOW,
   }));
   type Res = Omit<Response, 'json'> & { json(): Promise<any> }; // eslint-disable-line @typescript-eslint/no-explicit-any

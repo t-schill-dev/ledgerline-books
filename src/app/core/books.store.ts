@@ -1,6 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AiClient, chunk } from './ai';
+import { Enrollment } from './teller-connect';
 import { AuthUser, BACKEND } from './backend';
 import { suggest } from './categorize';
 import { cents } from './format';
@@ -61,6 +62,11 @@ export class BooksStore {
   readonly aiAvailable = computed(
     () => !this.isDemo && !!environment.aiApiUrl && !!this.aiSettings()?.ai_enabled,
   );
+  /** Teller bank feed: the build knows the AI worker address and a Teller application id. */
+  readonly bankFeedConfigured =
+    this.backend.mode === 'supabase' && !!environment.aiApiUrl && !!environment.tellerApplicationId;
+  readonly tellerApplicationId = environment.tellerApplicationId;
+  readonly tellerEnvironment = environment.tellerEnvironment;
   /** The AI worker is part of this build, so Settings can show the switch (off by default). */
   readonly aiConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
   /** Tax figures from the tax_parameters table. */
@@ -594,6 +600,52 @@ export class BooksStore {
   }
 
   // ------------------------------------------------------------ bank connections
+
+  /** Saves a finished Teller sign-in, then loads what the first sync brought in. */
+  async connectBank(e: Enrollment): Promise<{ inserted: number; error?: string }> {
+    const b = this.requireBusiness();
+    const r = await this.aiClient().bankEnroll(b.id, e);
+    await this.reload();
+    await this.suggestForNew();
+    return { inserted: r.sync.inserted, error: r.sync.error };
+  }
+
+  async syncBank(
+    c: BankConnection,
+  ): Promise<{ inserted: number; error?: string; recent?: boolean }> {
+    const r = await this.aiClient().bankSync(c.id);
+    if ('skipped' in r) return { inserted: 0, recent: true };
+    await this.reload();
+    await this.suggestForNew();
+    return { inserted: r.inserted, error: r.error };
+  }
+
+  async disconnectBank(c: BankConnection): Promise<void> {
+    await this.aiClient().bankDisconnect(c.id);
+    await this.reload();
+  }
+
+  /**
+   * Runs rules and past matches on waiting transactions that have never been looked at, such as
+   * rows the bank feed added in the background. Existing suggestions are left alone.
+   */
+  async suggestForNew(): Promise<number> {
+    const history = this.ledger().filter((t) => t.review_status === 'reviewed');
+    let changed = 0;
+    for (const t of this.reviewQueue()) {
+      if (t.suggestion_source || t.suggested_category_id || t.ai_category_id) continue;
+      const s = suggest(t, this.rules(), history);
+      if (!s) continue;
+      await this.updateTransaction(t.id, {
+        suggested_category_id: s.category_id,
+        suggestion_source: s.source,
+        ai_reason: s.reason,
+        rule_id: s.rule_id,
+      });
+      changed++;
+    }
+    return changed;
+  }
 
   async addConnection(input: Partial<BankConnection>): Promise<BankConnection> {
     const b = this.requireBusiness();

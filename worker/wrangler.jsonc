@@ -13,12 +13,18 @@
     // One switch per feature, each also needs the master switch and the business's own setting.
     "FEATURE_CATEGORIZE": "false",
     "FEATURE_DOCUMENTS": "false",
+    "FEATURE_BANK_FEED": "false",
+    "TELLER_ENVIRONMENT": "sandbox",
     // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
     "ALLOWED_ORIGINS": "",
     // Calls per minute per business, and the most transactions sent in one call.
     "RATE_LIMIT_PER_MINUTE": "6",
     "MAX_BATCH": "20"
   }
+  // Bank feed (Teller) outside the sandbox needs a client certificate. Upload it, then add:
+  //   "mtls_certificates": [{ "binding": "TELLER_MTLS", "certificate_id": "<id from wrangler mtls-certificate upload>" }]
+  // (a placeholder id would break deploys, so it is not included here)
   // Secrets are not stored here. Set them with `npx wrangler secret put <NAME>`:
   //   ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
+  // Bank feed only: SUPABASE_SERVICE_ROLE_KEY, TELLER_WEBHOOK_SECRET, TELLER_TOKEN_KEY
 }

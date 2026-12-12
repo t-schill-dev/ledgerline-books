@@ -1,16 +1,19 @@
 import { authenticate, supabaseVerifier, Verifier } from './auth';
 import { anthropicClient, ClaudeClient } from './claude';
+import { disconnect, enroll, syncNow, webhook } from './bankfeed';
 import { categorize, Deps } from './categorize';
 import { readDocument } from './documents';
 import { Db } from './db';
 import { Env, flag } from './env';
 import { errorResponse, HttpError, json } from './errors';
 import { assertFeatureOn, loadSettings, monthlyUsage } from './guard';
+import { tellerApi, TellerApi } from './teller';
 
 export interface Services {
   verify: Verifier;
   claude: ClaudeClient;
   fetch: typeof fetch;
+  teller: TellerApi;
   now: () => Date;
 }
 
@@ -41,6 +44,21 @@ export function createHandler(make: (env: Env) => Services) {
         return json({ ok: true, ai_enabled: flag(env.AI_ENABLED) }, 200, cors);
 
       const svc = make(env);
+      // Full-access database client, used only by the bank feed (the webhook has no signed-in user).
+      const serviceDb = () => {
+        if (!env.SUPABASE_SERVICE_ROLE_KEY)
+          throw new HttpError(503, 'not_configured', 'The bank feed is not set up yet.');
+        return new Db(env, env.SUPABASE_SERVICE_ROLE_KEY, svc.fetch, env.SUPABASE_SERVICE_ROLE_KEY);
+      };
+      const bank = { teller: svc.teller, now: svc.now };
+
+      if (url.pathname === '/webhooks/teller' && request.method === 'POST') {
+        const raw = await request.text();
+        if (raw.length > 1_000_000) throw new HttpError(413, 'too_big', 'Too big.');
+        const out = await webhook(env, serviceDb(), bank, raw, request.headers.get('teller-signature'));
+        return json(out, 200, cors);
+      }
+
       const caller = await authenticate(request, svc.verify);
       const db = new Db(env, caller.token, svc.fetch);
       const deps: Deps = { claude: svc.claude, now: svc.now };
@@ -67,6 +85,7 @@ export function createHandler(make: (env: Env) => Services) {
             available: true,
             categorize: flag(env.FEATURE_CATEGORIZE),
             documents: flag(env.FEATURE_DOCUMENTS),
+            bank_feed: flag(env.FEATURE_BANK_FEED),
             spent_cents: usage.spentCents,
             cap_cents: cap,
           },
@@ -86,6 +105,18 @@ export function createHandler(make: (env: Env) => Services) {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         return json(await readDocument(env, db, deps, caller, body), 200, cors);
       }
+      if (url.pathname === '/v1/bank/enroll' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(await enroll(env, db, serviceDb(), bank, caller, body), 200, cors);
+      }
+      if (url.pathname === '/v1/bank/sync' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(await syncNow(env, db, serviceDb(), bank, body), 200, cors);
+      }
+      if (url.pathname === '/v1/bank/disconnect' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(await disconnect(env, db, serviceDb(), body), 200, cors);
+      }
       throw new HttpError(404, 'not_found', 'Not found.');
     } catch (e) {
       return errorResponse(e, cors);
@@ -100,6 +131,7 @@ const handler = createHandler((env) => ({
   verify: supabaseVerifier(env),
   claude: anthropicClient(env.ANTHROPIC_API_KEY ?? ''),
   fetch,
+  teller: tellerApi(env),
   now: () => new Date(),
 }));
 

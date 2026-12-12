@@ -1,4 +1,5 @@
 import { Backend } from './backend';
+import { Enrollment } from './teller-connect';
 
 /** One suggestion from Claude for a waiting transaction. */
 export interface AiSuggestion {
@@ -55,6 +56,15 @@ export async function toBase64(blob: Blob): Promise<string> {
   return btoa(out);
 }
 
+export interface SyncReply {
+  inserted: number;
+  seen: number;
+  skipped_pending: number;
+  skipped_closed: number;
+  skipped_unreadable: number;
+  error?: string;
+}
+
 export interface UsageReply {
   available: boolean;
   categorize?: boolean;
@@ -99,6 +109,35 @@ export class AiClient {
         media_type: file.type,
         data: await toBase64(file),
       }),
+    });
+  }
+
+  bankEnroll(
+    businessId: string,
+    e: Enrollment,
+  ): Promise<{ connection_id: string; accounts: number; sync: SyncReply }> {
+    return this.call('/v1/bank/enroll', {
+      method: 'POST',
+      body: JSON.stringify({
+        business_id: businessId,
+        access_token: e.accessToken,
+        enrollment_id: e.enrollmentId,
+        institution_name: e.institution,
+      }),
+    });
+  }
+
+  bankSync(connectionId: string): Promise<SyncReply | { skipped: 'recent' }> {
+    return this.call('/v1/bank/sync', {
+      method: 'POST',
+      body: JSON.stringify({ connection_id: connectionId }),
+    });
+  }
+
+  bankDisconnect(connectionId: string): Promise<{ ok: true }> {
+    return this.call('/v1/bank/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ connection_id: connectionId }),
     });
   }
 
