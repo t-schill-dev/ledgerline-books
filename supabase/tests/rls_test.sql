@@ -124,6 +124,24 @@ do $$ begin
 end $$;
 select 'Category tests passed' as result;
 
+-- Tax figures: corrected 2026 values are present and signed-in users cannot change them.
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'BRACKET_24_TOP' and filing_status = 'hoh') = 201750, 'head of household 24% bracket top';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'BRACKET_35_TOP' and filing_status = 'mfs') = 384350, 'separate filers have their own 35% bracket top';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'SAFE_HARBOR_PRIOR_PCT_HIGH') = 1.1, 'safe harbor 110% rule';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'SAFE_HARBOR_MIN_OWED') = 1000, 'safe harbor under $1,000 rule';
+  assert (select count(*) from public.tax_parameters where tax_year = 2026 and (code like 'BRACKET%' or code like 'SAFE_HARBOR%' or code in ('SS_WAGE_BASE','STD_DEDUCTION','QBI_THRESHOLD','MILEAGE_RATE','FORM_1099_NEC_THRESHOLD') or code like 'EST_TAX_DUE%') and (source_url is null or source_url not like 'https://%')) = 0, 'estimate figures have a source link';
+  begin
+    update public.tax_parameters set value = 1 where code = 'SS_WAGE_BASE';
+    raise exception 'tax figure changed by a signed-in user';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'Tax parameter tests passed' as result;
+
 -- ---------------------------------------------------------------- closing the books
 update public.businesses set books_closed_through = null where id = 'aaaaaaaa-0000-0000-0000-000000000001';
 delete from public.period_closes;

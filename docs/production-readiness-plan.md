@@ -20,7 +20,7 @@ Note: the branch `feature/reconciler-handling` deletes the CI workflows, the dat
 | 1.4 | Closed-period screen | 4-6 | Close a month, see it locked, reopen with a reason. The existing database protection is used. |
 | 1.5 | Splits screen | 4-6 | One transaction can be split across categories, with totals that must match. Reports use the splits. |
 | 1.6 | Reconciliation | 8-12 | Match against a statement, show the difference, mark a month reconciled. |
-| 1.7 | Tax accuracy: safe harbor and quarterly export | 6-10 | Estimate checked against current IRS figures. Safe harbor shown. A 1040-ES style export exists. The owner's CPA reviews it. |
+| 1.7 | Tax accuracy: safe harbor and quarterly export | 6-10 | Estimate checked against current IRS figures. Safe harbor shown. A 1040-ES style export exists. The owner's CPA reviews it. **Status: built on branch `feature/tax-safe-harbor`; figures checked against IRS sources on 2026-12-12; migration `20261212000007` and CPA review (`docs/tax-review-for-cpa.md`) pending the owner.** |
 | 1.8 | Security headers and error monitoring | 3-4 | `_headers` with a content security policy. Errors are reported somewhere the owner sees. |
 | 1.9 | Accessibility pass | 4-6 | Keyboard and screen reader check against WCAG 2.2 AA. The owner decides first whether Books counts as an internal screen. |
 
