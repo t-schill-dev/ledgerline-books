@@ -1,0 +1,75 @@
+name: Restore test
+
+# Proves the newest backup can be restored. It downloads the latest encrypted dump from
+# R2, decrypts it, restores it into a throwaway Postgres container on the runner and
+# checks that every table has the same row count as the dump. Nothing live is written.
+# Run it by hand: Actions -> Restore test -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: Test with a small generated dump instead of the real backup (needs no secrets)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: scratch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      RESTORE_DB_URL: postgresql://postgres:scratch@localhost:5432/restore_scratch
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check secrets
+        if: ${{ !inputs.sample }}
+        run: |
+          missing=()
+          for s in BACKUP_PASSPHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+            [ -n "${!s}" ] || missing+=("$s")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing secrets: ${missing[*]}. Set them, or run with the sample option."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 postgresql-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Create the scratch database
+        run: psql "postgresql://postgres:scratch@localhost:5432/postgres" -c 'create database restore_scratch'
+
+      - name: Restore and check
+        run: |
+          if [ "${{ inputs.sample }}" = "true" ]; then
+            # The sample dump is built in a local temporary server; the restore goes to the container.
+            scripts/restore-test.sh --sample
+          else
+            scripts/restore-test.sh
+          fi

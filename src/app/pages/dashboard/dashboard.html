@@ -100,15 +100,18 @@
       profit, {{ money0(params().ssWageBase) }} wage base,
       {{ money0(params().stdDeduction) }} standard deduction.
       @if (tax().qbiLimited) {
-        QBI left out above {{ money0(params().qbiThreshold) }} taxable income.
+        The QBI deduction is cut back above {{ money0(params().qbiThreshold) }} of taxable income
+        ({{ pct(tax().qbiFactor) }} of it is left).
       }
       @if (totals().pending) {
         {{ totals().pending }} transactions still in Review are not counted.
       }
-      Check with your CPA before paying.
+      {{ disclaimer }}
     </p>
   </div>
 </div>
+
+<app-safe-harbor [plan]="plan" [year]="year" />
 
 <div class="grid g-2e">
   <div class="panel">

@@ -2,9 +2,11 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AiClient, chunk } from './ai';
 import { Enrollment } from './teller-connect';
-import { AuthUser, BACKEND } from './backend';
+import { AuthUser, BACKEND, MfaState } from './backend';
+import { pickBusiness, roleIn } from './roles';
 import { suggest } from './categorize';
 import { cents } from './format';
+import { SplitLine } from './splits';
 import { isGuest } from './guest';
 import {
   Account,
@@ -15,17 +17,24 @@ import {
   CategorizationRule,
   Category,
   CategoryPreference,
+  BusinessInvite,
+  BusinessMember,
+  PendingInvite,
   FileRecord,
   MileageLog,
+  Reconciliation,
+  PeriodClose,
   TaxParameter,
   FilingStatus,
   ImportBatch,
   Profile,
   Transaction,
   TransactionFile,
+  TransactionSplit,
 } from './models';
 import { categoryForFolder, folderForCategory, NEEDS_FOLDER, retainUntil, sha256 } from './filing';
 import { clearActive, isIdle, markActive, readLastActive } from './activity';
+import { isLocked } from './periods';
 import { effectiveCategories, isRequiredCategory, sortCategories } from './categories';
 
 /**
@@ -37,11 +46,23 @@ export class BooksStore {
   readonly backend = inject(BACKEND);
 
   readonly user = signal<AuthUser | null>(null);
+  /** Two-factor state; needsCode means the sign-in is not finished until the code is entered. */
+  readonly mfa = signal<MfaState>({ enrolled: false, needsCode: false, factorId: null });
+  /** Set when a recovery code just turned the authenticator off, so Settings can say so. */
+  readonly mfaTurnedOffByRecovery = signal(false);
   readonly loaded = signal(false);
   readonly error = signal<string | null>(null);
 
   readonly profile = signal<Profile | null>(null);
   readonly business = signal<Business | null>(null);
+  /** Owner or assistant for the open business. */
+  readonly role = computed(() => roleIn(this.user()?.id, this.business()));
+  readonly isOwner = computed(() => this.role() === 'owner');
+  /** Who has access, and invitations not yet accepted (owner only sees invitations). */
+  readonly members = signal<BusinessMember[]>([]);
+  readonly invites = signal<BusinessInvite[]>([]);
+  /** Invitations addressed to the signed-in person while they have no books open. */
+  readonly myInvites = signal<PendingInvite[]>([]);
   readonly accounts = signal<Account[]>([]);
   /** Category rows as stored: shared system ones and the business's own. */
   readonly categoryRows = signal<Category[]>([]);
@@ -52,6 +73,8 @@ export class BooksStore {
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
   );
   readonly transactions = signal<Transaction[]>([]);
+  /** Lines of split transactions. */
+  readonly splits = signal<TransactionSplit[]>([]);
   readonly rules = signal<CategorizationRule[]>([]);
   readonly files = signal<FileRecord[]>([]);
   readonly fileLinks = signal<TransactionFile[]>([]);
@@ -75,6 +98,10 @@ export class BooksStore {
   readonly tellerEnvironment = environment.tellerEnvironment;
   /** The AI worker is part of this build, so Settings can show the switch (off by default). */
   readonly aiConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
+  /** Statements matched against accounts, including undone ones. */
+  readonly reconciliations = signal<Reconciliation[]>([]);
+  /** Every time the books were closed (and reopened), oldest first. */
+  readonly closes = signal<PeriodClose[]>([]);
   /** Tax figures from the tax_parameters table. */
   readonly taxParameters = signal<TaxParameter[]>([]);
 
@@ -100,6 +127,8 @@ export class BooksStore {
   readonly reviewQueue = computed(() =>
     this.live().filter((t) => t.review_status === 'needs_review'),
   );
+  /** Transactions dated on or before this day are locked; null when nothing is closed. */
+  readonly closedThrough = computed(() => this.business()?.books_closed_through ?? null);
   readonly categoryByCode = computed(
     () =>
       new Map(
@@ -138,18 +167,27 @@ export class BooksStore {
       this.user.set(user);
       if (!user) return;
       if (!this.isDemo) markActive();
-      const [profiles, businesses, categories, taxParameters] = await Promise.all([
-        this.backend.select('profiles', { id: user.id }),
-        this.backend.select('businesses', { owner_id: user.id }),
+      // With an authenticator set up, the password alone opens nothing (the database
+      // agrees); stop here until the code has been entered.
+      const mfa = await this.backend.mfaState();
+      this.mfa.set(mfa);
+      if (mfa.needsCode) return;
+      const [businesses, categories, taxParameters] = await Promise.all([
+        this.backend.select('businesses'),
         this.backend.select('categories'),
         this.backend.select('tax_parameters'),
       ]);
       if (!taxParameters.length) throw new Error('Tax figures are missing from the database');
       this.taxParameters.set(taxParameters);
-      this.profile.set(profiles[0] ?? null);
-      const business = businesses[0] ?? null;
+      const business = pickBusiness(user.id, businesses);
       this.business.set(business);
+      // An assistant reads the owner's tax profile, so load the owner's, not their own.
+      const profiles = await this.backend.select('profiles', { id: business?.owner_id ?? user.id });
+      this.profile.set(profiles[0] ?? null);
       this.categoryRows.set(categories);
+      // Someone invited to a business lands on the invitation, not the setup wizard.
+      if (!business?.setup_completed_at && !this.isDemo)
+        this.myInvites.set(await this.backend.pendingInvites());
       if (business) await this.loadBusinessData(business.id);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
@@ -160,22 +198,50 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks, trips, connections, prefs] =
-      await Promise.all([
-        this.backend.select('accounts', { business_id: businessId }),
-        this.backend.select('transactions', { business_id: businessId }),
-        this.backend.select('categorization_rules', { business_id: businessId }),
-        this.backend.select('files', { business_id: businessId }),
-        this.backend.select('transaction_files'),
-        this.backend.select('mileage_logs', { business_id: businessId }),
-        this.backend.select('bank_connections', { business_id: businessId }),
-        this.backend.select('category_preferences', { business_id: businessId }),
-      ]);
+    const [
+      accounts,
+      transactions,
+      splits,
+      rules,
+      files,
+      fileLinks,
+      trips,
+      connections,
+      prefs,
+      closes,
+      recs,
+    ] = await Promise.all([
+      this.backend.select('accounts', { business_id: businessId }),
+      this.backend.select('transactions', { business_id: businessId }),
+      this.backend.select('transaction_splits'),
+      this.backend.select('categorization_rules', { business_id: businessId }),
+      this.backend.select('files', { business_id: businessId }),
+      this.backend.select('transaction_files'),
+      this.backend.select('mileage_logs', { business_id: businessId }),
+      this.backend.select('bank_connections', { business_id: businessId }),
+      this.backend.select('category_preferences', { business_id: businessId }),
+      this.backend.select('period_closes', { business_id: businessId }),
+      this.backend.select('reconciliations', { business_id: businessId }),
+    ]);
+    this.reconciliations.set(recs.sort((a, b) => a.created_at.localeCompare(b.created_at)));
+    this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
+    if (!this.isDemo) {
+      this.members.set(await this.backend.select('business_members', { business_id: businessId }));
+      this.invites.set(
+        this.isOwner()
+          ? (await this.backend.select('business_invites', { business_id: businessId })).filter(
+              (i) => !i.accepted_at,
+            )
+          : [],
+      );
+    }
     this.trips.set(trips);
     this.connections.set(connections);
     this.accounts.set(accounts);
     this.transactions.set(transactions);
+    const txnIds = new Set(transactions.map((t) => t.id));
+    this.splits.set(splits.filter((l) => txnIds.has(l.transaction_id)));
     this.rules.set(rules);
     this.files.set(files);
     const ids = new Set(files.map((f) => f.id));
@@ -205,12 +271,17 @@ export class BooksStore {
     await this.backend.signOut();
     clearActive();
     this.user.set(null);
+    this.mfa.set({ enrolled: false, needsCode: false, factorId: null });
     this.profile.set(null);
     this.business.set(null);
+    this.members.set([]);
+    this.invites.set([]);
+    this.myInvites.set([]);
     this.categoryRows.set([]);
     this.categoryPrefs.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
+    this.splits.set([]);
     this.rules.set([]);
     this.files.set([]);
     this.fileLinks.set([]);
@@ -218,6 +289,8 @@ export class BooksStore {
     this.connections.set([]);
     this.aiSettings.set(null);
     this.mcpTokens.set([]);
+    this.reconciliations.set([]);
+    this.closes.set([]);
     this.loading = null;
   }
 
@@ -352,6 +425,28 @@ export class BooksStore {
     return this.updateTransaction(t.id, patch);
   }
 
+  /** The split lines of a transaction, in the order they were saved. */
+  splitsFor(transactionId: string): TransactionSplit[] {
+    return this.splits().filter((l) => l.transaction_id === transactionId);
+  }
+
+  /**
+   * Saves the split lines of a transaction in one step (an empty list removes the split).
+   * The backend checks that the lines add up to the transaction to the cent.
+   */
+  async saveSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
+    await this.backend.setSplits(transactionId, lines);
+    const [txn] = await this.backend.select('transactions', { id: transactionId });
+    const fresh = await this.backend.select('transaction_splits', {
+      transaction_id: transactionId,
+    });
+    this.transactions.update((list) => list.map((x) => (x.id === transactionId ? txn : x)));
+    this.splits.update((list) => [
+      ...list.filter((l) => l.transaction_id !== transactionId),
+      ...fresh,
+    ]);
+  }
+
   /** Transactions are kept for the retention period, so "delete" only hides them. */
   deleteTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { deleted_at: new Date().toISOString() });
@@ -373,6 +468,68 @@ export class BooksStore {
 
   updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
     return this.backend.update('import_batches', id, patch);
+  }
+
+  // ------------------------------------------------------------ reconciliation
+
+  /** Reconciles the ticked transactions against a statement, then refreshes what changed. */
+  async reconcile(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    await this.backend.reconcileAccount(accountId, statementDate, endingBalance, transactionIds);
+    await this.refreshReconciliation(accountId);
+  }
+
+  /** Undoes the latest reconciliation of its account. */
+  async undoReconciliation(r: Reconciliation): Promise<void> {
+    await this.backend.undoReconciliation(r.id);
+    await this.refreshReconciliation(r.account_id);
+  }
+
+  private async refreshReconciliation(accountId: string): Promise<void> {
+    const b = this.requireBusiness();
+    const [txns, recs, [account]] = await Promise.all([
+      this.backend.select('transactions', { account_id: accountId }),
+      this.backend.select('reconciliations', { business_id: b.id }),
+      this.backend.select('accounts', { id: accountId }),
+    ]);
+    const byId = new Map(txns.map((t) => [t.id, t]));
+    this.transactions.update((list) => list.map((t) => byId.get(t.id) ?? t));
+    this.reconciliations.set(recs.sort((a, c) => a.created_at.localeCompare(c.created_at)));
+    this.accounts.update((list) => list.map((x) => (x.id === accountId ? account : x)));
+  }
+
+  // ------------------------------------------------------------ closed periods
+
+  /** True when the transaction is in a month that has been closed. */
+  isLocked(t: Pick<Transaction, 'txn_date'>): boolean {
+    return isLocked(t.txn_date, this.closedThrough());
+  }
+
+  /** Closes the books through a month end, then refreshes the lock date and history. */
+  async closePeriod(through: string): Promise<void> {
+    const b = this.requireBusiness();
+    await this.backend.closePeriod(b.id, through);
+    await this.refreshPeriods(b.id);
+  }
+
+  /** Reopens the latest closed month; the reason is kept with the close record. */
+  async reopenPeriod(reason: string): Promise<void> {
+    const b = this.requireBusiness();
+    await this.backend.reopenPeriod(b.id, reason);
+    await this.refreshPeriods(b.id);
+  }
+
+  private async refreshPeriods(businessId: string): Promise<void> {
+    const [[business], closes] = await Promise.all([
+      this.backend.select('businesses', { id: businessId }),
+      this.backend.select('period_closes', { business_id: businessId }),
+    ]);
+    this.business.set(business);
+    this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
   }
 
   // ------------------------------------------------------------ files
@@ -498,7 +655,8 @@ export class BooksStore {
 
   async updateProfile(patch: Partial<Profile>): Promise<void> {
     const user = this.user();
-    if (!user || !this.profile()) return;
+    // The tax profile belongs to the owner; an assistant can read it but not change it.
+    if (!user || !this.profile() || !this.isOwner()) return;
     this.profile.set(await this.backend.update('profiles', user.id, patch));
   }
 
@@ -762,9 +920,9 @@ export class BooksStore {
   /** How many transactions, rules and files point at a category. */
   categoryUsage(id: string): { transactions: number; rules: number; files: number } {
     return {
-      transactions: this.transactions().filter(
-        (t) => t.category_id === id || t.suggested_category_id === id,
-      ).length,
+      transactions:
+        this.transactions().filter((t) => t.category_id === id || t.suggested_category_id === id)
+          .length + this.splits().filter((l) => l.category_id === id).length,
       rules: this.rules().filter((r) => r.set_category_id === id).length,
       files: this.files().filter((f) => f.category_id === id).length,
     };
@@ -899,5 +1057,35 @@ export class BooksStore {
   accountLabel(id: string): string {
     const a = this.accounts().find((x) => x.id === id);
     return a ? a.name + (a.mask_last4 ? ' ••' + a.mask_last4 : '') : 'Unknown account';
+  }
+
+  // ------------------------------------------------------------ people with access
+
+  /** Owner only: invites an email address to be an assistant. No email is sent. */
+  async invitePerson(email: string): Promise<void> {
+    const b = this.requireBusiness();
+    const user = this.user();
+    if (!user || !this.isOwner()) throw new Error('Only the owner can invite people');
+    const [row] = await this.backend.insert('business_invites', [
+      { business_id: b.id, email, role: 'assistant', invited_by: user.id },
+    ]);
+    this.invites.update((l) => [...l, row]);
+  }
+
+  async cancelInvite(id: string): Promise<void> {
+    await this.backend.remove('business_invites', { id });
+    this.invites.update((l) => l.filter((i) => i.id !== id));
+  }
+
+  /** The owner removes an assistant, or an assistant leaves. Their access ends at once. */
+  async removeMember(id: string): Promise<void> {
+    await this.backend.remove('business_members', { id });
+    this.members.update((l) => l.filter((m) => m.id !== id));
+  }
+
+  /** Joins the business an invitation is for, then opens it. */
+  async acceptInvite(id: string): Promise<void> {
+    await this.backend.acceptInvite(id);
+    await this.reload();
   }
 }
