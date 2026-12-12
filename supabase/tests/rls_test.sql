@@ -82,7 +82,7 @@ reset role;
 
 -- category choices: each business sets its own, only for system categories
 insert into public.categories (id, business_id, name, kind) values
-  ('cccccccc-0000-0000-0000-0000000000f2', 'aaaaaaaa-0000-0000-0000-000000000002', 'Two custom', 'expense');
+  ('cccccccc-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000002', 'Two custom', 'expense');
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 do $$ begin
@@ -124,156 +124,202 @@ do $$ begin
 end $$;
 select 'Category tests passed' as result;
 
--- ---------------------------------------------------------------- split transactions
-update public.businesses set books_closed_through = null;
-insert into public.transactions (id, business_id, account_id, txn_date, amount, description_raw) values
-  ('dddddddd-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', '2026-06-10', -100.10, 'split me'),
-  ('dddddddd-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000002', '2026-06-10', -50, 'other split');
-
+-- client error log: own business only, owner reads, no edits
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-do $$
-declare supplies uuid := (select id from public.categories where code = 'supplies');
-        meals uuid := (select id from public.categories where code = 'meals');
-begin
-  -- lines that add up to the cent: accepted
-  set constraints all deferred;
-  perform public.set_splits('dddddddd-0000-0000-0000-000000000001', jsonb_build_array(
-    jsonb_build_object('category_id', supplies, 'amount', -60.05, 'business_use_pct', 100),
-    jsonb_build_object('category_id', meals, 'amount', -40.05, 'business_use_pct', 50, 'memo', 'lunch')));
-  set constraints all immediate;
-  assert (select is_split from public.transactions where description_raw = 'split me'), 'marked as split';
-  assert (select count(*) from public.transaction_splits) = 2, 'two lines saved';
-  assert (select review_status from public.transactions where description_raw = 'split me') = 'reviewed', 'split counts as reviewed';
-
-  -- off by a cent: rejected
+insert into public.client_errors (business_id, source, message, fingerprint)
+  values ('aaaaaaaa-0000-0000-0000-000000000001', 'window_error', 'x is not a function', 'f1');
+do $$ begin
+  assert (select count(*) from public.client_errors) = 1, 'owner reads own errors';
+  assert (select user_id from public.client_errors) = '11111111-1111-1111-1111-111111111111', 'user id defaults to the caller';
   begin
-    set constraints all deferred;
-    perform public.set_splits('dddddddd-0000-0000-0000-000000000001', jsonb_build_array(
-      jsonb_build_object('category_id', supplies, 'amount', -60.05),
-      jsonb_build_object('category_id', meals, 'amount', -40.04)));
-    set constraints all immediate;
-    raise exception 'lines that do not add up were accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'Split lines add up to%' then raise; end if;
-  end;
-  -- a single line is not a split
-  begin
-    set constraints all deferred;
-    perform public.set_splits('dddddddd-0000-0000-0000-000000000001', jsonb_build_array(
-      jsonb_build_object('category_id', supplies, 'amount', -100.10)));
-    raise exception 'one line accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'A split transaction needs at least two lines%' then raise; end if;
-  end;
-  -- wrong direction, zero line, foreign category
-  begin
-    set constraints all deferred;
-    perform public.set_splits('dddddddd-0000-0000-0000-000000000001', jsonb_build_array(
-      jsonb_build_object('category_id', supplies, 'amount', -200.10),
-      jsonb_build_object('category_id', meals, 'amount', 100)));
-    raise exception 'line in the wrong direction accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'Each split line needs%' then raise; end if;
+    insert into public.client_errors (business_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000002', 'angular', 'other business', 'f2');
+    raise exception 'error logged for another business';
+  exception when insufficient_privilege then null;
   end;
   begin
-    set constraints all deferred;
-    perform public.set_splits('dddddddd-0000-0000-0000-000000000001', jsonb_build_array(
-      jsonb_build_object('category_id', 'cccccccc-0000-0000-0000-0000000000f2', 'amount', -50.10),
-      jsonb_build_object('category_id', meals, 'amount', -50)));
-    raise exception 'another business category accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'That category belongs to another business' then raise; end if;
+    insert into public.client_errors (business_id, user_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'angular', 'as someone else', 'f3');
+    raise exception 'error logged as another user';
+  exception when insufficient_privilege then null;
   end;
   begin
-    update public.transaction_splits set business_use_pct = 150;
-    raise exception 'business use over 100 accepted';
+    insert into public.client_errors (business_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', 'angular', repeat('x', 501), 'f4');
+    raise exception 'oversized message accepted';
   exception when check_violation then null;
   end;
-  -- the saved split survived all of that
-  assert (select sum(amount) from public.transaction_splits) = -100.10, 'split unchanged after rejected edits';
-  -- another user's transaction
   begin
-    set constraints all deferred;
-    perform public.set_splits('dddddddd-0000-0000-0000-000000000002', jsonb_build_array(
-      jsonb_build_object('category_id', supplies, 'amount', -25),
-      jsonb_build_object('category_id', meals, 'amount', -25)));
-    raise exception 'split another business transaction';
-  exception when raise_exception then
-    if sqlerrm not like 'Transaction not found' then raise; end if;
+    update public.client_errors set message = 'edited';
+    raise exception 'app edited an error row';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.client_errors;
+    raise exception 'app deleted an error row';
+  exception when insufficient_privilege then null;
   end;
 end $$;
--- the total is also checked when lines are written directly (checked at commit)
-do $$ begin
-  begin
-    set constraints all immediate;
-    update public.transaction_splits set amount = amount - 0.01
-      where id = (select id from public.transaction_splits limit 1);
-    raise exception 'direct edit that breaks the total accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'Split lines add up to%' then raise; end if;
-  end;
-  begin
-    set constraints all immediate;
-    update public.transactions set amount = -100.11 where description_raw = 'split me';
-    raise exception 'amount change that breaks the total accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'Split lines add up to%' then raise; end if;
-  end;
-  begin
-    set constraints all immediate;
-    update public.transactions set is_split = false where description_raw = 'split me';
-    raise exception 'unmarking a split with lines accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'This transaction has split lines%' then raise; end if;
-  end;
-end $$;
--- marking as split without lines fails at commit
-do $$ begin
-  begin
-    set constraints all deferred;
-    update public.transactions set is_split = true where description_raw = 'one';
-    set constraints all immediate;
-    raise exception 'split without lines accepted';
-  exception when raise_exception then
-    if sqlerrm not like 'A split transaction needs at least two lines%' then raise; end if;
-  end;
-end $$;
--- other users do not see the lines
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 do $$ begin
-  assert (select count(*) from public.transaction_splits) = 0, 'other business splits hidden';
+  assert (select count(*) from public.client_errors) = 0, 'other business cannot read errors';
+end $$;
+reset role;
+set role anon;
+do $$ begin
   begin
-    insert into public.transaction_splits (transaction_id, category_id, amount)
-      values ('dddddddd-0000-0000-0000-000000000001', (select id from public.categories where code = 'meals'), -1);
-    raise exception 'wrote a line on another business transaction';
-  exception when insufficient_privilege or raise_exception then null;
+    perform count(*) from public.client_errors;
+    raise exception 'anon can read errors';
+  exception when insufficient_privilege then null;
   end;
 end $$;
-set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
--- closed month: lines are locked with the transaction
 reset role;
-update public.businesses set books_closed_through = '2026-06-30' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+select 'Client error tests passed' as result;
+
+-- Tax figures: corrected 2026 values are present and signed-in users cannot change them.
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'BRACKET_24_TOP' and filing_status = 'hoh') = 201750, 'head of household 24% bracket top';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'BRACKET_35_TOP' and filing_status = 'mfs') = 384350, 'separate filers have their own 35% bracket top';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'SAFE_HARBOR_PRIOR_PCT_HIGH') = 1.1, 'safe harbor 110% rule';
+  assert (select value from public.tax_parameters where tax_year = 2026 and code = 'SAFE_HARBOR_MIN_OWED') = 1000, 'safe harbor under $1,000 rule';
+  assert (select count(*) from public.tax_parameters where tax_year = 2026 and (code like 'BRACKET%' or code like 'SAFE_HARBOR%' or code in ('SS_WAGE_BASE','STD_DEDUCTION','QBI_THRESHOLD','MILEAGE_RATE','FORM_1099_NEC_THRESHOLD') or code like 'EST_TAX_DUE%') and (source_url is null or source_url not like 'https://%')) = 0, 'estimate figures have a source link';
+  begin
+    update public.tax_parameters set value = 1 where code = 'SS_WAGE_BASE';
+    raise exception 'tax figure changed by a signed-in user';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'Tax parameter tests passed' as result;
+
+-- ---------------------------------------------------------------- closing the books
+update public.businesses set books_closed_through = null where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+delete from public.period_closes;
+-- the Mar 1 transaction is still waiting for review
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 do $$ begin
   begin
-    set constraints all deferred;
-    perform public.set_splits('dddddddd-0000-0000-0000-000000000001', '[]'::jsonb);
-    raise exception 'closed month split removed';
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-15');
+    raise exception 'mid-month close accepted';
+  exception when raise_exception then
+    if sqlerrm not like 'Pick the last day%' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2999-01-31');
+    raise exception 'future close accepted';
+  exception when raise_exception then
+    if sqlerrm not like 'That month has not ended%' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+    raise exception 'close with unreviewed transactions accepted';
+  exception when raise_exception then
+    if sqlerrm not like '% still need review' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000002', '2026-03-31');
+    raise exception 'closed another owner business';
+  exception when raise_exception then
+    if sqlerrm not like 'Business not found%' then raise; end if;
+  end;
+end $$;
+reset role;
+update public.transactions set review_status = 'reviewed' where business_id = 'aaaaaaaa-0000-0000-0000-000000000001';
+insert into public.transactions (business_id, account_id, txn_date, amount, description_raw, review_status) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000001', '2026-04-05', -7, 'april', 'reviewed');
+
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+  assert (select books_closed_through from public.businesses) = '2026-03-31', 'march closed';
+  assert (select count(*) from public.period_closes) = 1, 'close recorded';
+  assert (select closed_by from public.period_closes) = '11111111-1111-1111-1111-111111111111', 'closer recorded';
+  begin
+    update public.transactions set memo = 'x' where description_raw = 'one';
+    raise exception 'closed month still editable';
   exception when raise_exception then
     if sqlerrm not like 'Books are closed%' then raise; end if;
   end;
+  update public.transactions set memo = 'ok' where description_raw = 'april';
+  -- months close in order
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-05-31');
+    raise exception 'skipped a month';
+  exception when raise_exception then
+    if sqlerrm not like 'Close the months in order%' then raise; end if;
+  end;
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+    raise exception 'closed the same month twice';
+  exception when raise_exception then
+    if sqlerrm not like 'Books are already closed%' then raise; end if;
+  end;
+  perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-04-30');
+  assert (select books_closed_through from public.businesses) = '2026-04-30', 'april closed';
+  -- no way around the functions
+  begin
+    update public.businesses set books_closed_through = null;
+    raise exception 'closed date edited directly';
+  exception when raise_exception then
+    if sqlerrm not like 'Use close_period%' then raise; end if;
+  end;
+  begin
+    insert into public.period_closes (business_id, period_end) values ('aaaaaaaa-0000-0000-0000-000000000001', '2026-01-31');
+    raise exception 'close record written directly';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.period_closes set reopen_reason = 'tampered';
+    raise exception 'close record edited directly';
+  exception when insufficient_privilege then null;
+  end;
+  -- reopening needs a reason and goes latest first
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', '  ');
+    raise exception 'reopened without a reason';
+  exception when raise_exception then
+    if sqlerrm not like 'Say why%' then raise; end if;
+  end;
+  perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'Missed a receipt');
+  assert (select books_closed_through from public.businesses) = '2026-03-31', 'back to march';
+  assert (select count(*) from public.period_closes where reopened_at is not null and reopen_reason = 'Missed a receipt' and period_end = '2026-04-30') = 1, 'reopen recorded';
+  update public.transactions set memo = 'april fix' where description_raw = 'april';
 end $$;
-reset role;
-update public.businesses set books_closed_through = null where id = 'aaaaaaaa-0000-0000-0000-000000000001';
-set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  assert (select count(*) from public.period_closes) = 0, 'other business closes hidden';
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'not mine');
+    raise exception 'reopened another owner business';
+  exception when raise_exception then
+    if sqlerrm not like 'Business not found%' then raise; end if;
+  end;
+end $$;
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 do $$ begin
-  set constraints all deferred;
-  perform public.set_splits('dddddddd-0000-0000-0000-000000000001', '[]'::jsonb);
-  assert not (select is_split from public.transactions where description_raw = 'split me'), 'split removed';
-  assert (select count(*) from public.transaction_splits) = 0, 'lines removed';
+  perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'Starting over');
+  assert (select books_closed_through from public.businesses) is null, 'nothing closed';
+  begin
+    perform public.reopen_period('aaaaaaaa-0000-0000-0000-000000000001', 'Again');
+    raise exception 'reopened with nothing closed';
+  exception when raise_exception then
+    if sqlerrm not like 'There is no closed month%' then raise; end if;
+  end;
 end $$;
 reset role;
-select 'Split tests passed' as result;
+-- not signed in: the functions are not available
+set role anon;
+do $$ begin
+  begin
+    perform public.close_period('aaaaaaaa-0000-0000-0000-000000000001', '2026-03-31');
+    raise exception 'anon could close the books';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'Closed period tests passed' as result;

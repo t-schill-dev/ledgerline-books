@@ -5,13 +5,15 @@ import { downloadCsv } from '../../core/csv-export';
 import { longDate, money, money0, shortDate, today } from '../../core/format';
 import { postings } from '../../core/splits';
 import { necDueDate, scheduleC, taxParams, vendors1099 } from '../../core/tax';
+import { createTaxPlan } from '../../core/tax-plan';
 import { PageHead } from '../../layout/page-head';
+import { SafeHarborPanel } from '../dashboard/safe-harbor';
 import { Toast } from '../../shared/toast.service';
 
 /** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
 @Component({
   selector: 'app-reports',
-  imports: [FormsModule, PageHead],
+  imports: [FormsModule, PageHead, SafeHarborPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
 })
@@ -30,6 +32,7 @@ export class Reports {
     return [...ys].sort((a, b) => b - a);
   });
   protected readonly year = signal(this.thisYear);
+  protected readonly plan = createTaxPlan(this.store, () => this.year());
   protected readonly params = computed(() =>
     taxParams(
       this.store.taxParameters(),

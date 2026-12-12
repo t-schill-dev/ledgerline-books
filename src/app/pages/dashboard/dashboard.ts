@@ -5,13 +5,15 @@ import { BooksStore } from '../../core/books.store';
 import { longDate, money, money0, today } from '../../core/format';
 import { FilingStatus } from '../../core/models';
 import { estimateTax, necDueDate, taxParams, vendors1099, yearTotals } from '../../core/tax';
+import { createTaxPlan, TAX_DISCLAIMER } from '../../core/tax-plan';
 import { PageHead } from '../../layout/page-head';
+import { SafeHarborPanel } from './safe-harbor';
 import { MonthChart } from './month-chart';
 
 /** Year-to-date picture: income, expenses, profit, cash, tax estimate and what needs attention. */
 @Component({
   selector: 'app-dashboard',
-  imports: [FormsModule, RouterLink, PageHead, MonthChart],
+  imports: [FormsModule, RouterLink, PageHead, MonthChart, SafeHarborPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dashboard.html',
 })
@@ -23,6 +25,8 @@ export class Dashboard {
 
   protected readonly asOf = today();
   protected readonly year = Number(this.asOf.slice(0, 4));
+  protected readonly plan = createTaxPlan(this.store, () => this.year);
+  protected readonly disclaimer = TAX_DISCLAIMER;
   protected readonly statuses: [FilingStatus, string][] = [
     ['single', 'Single'],
     ['mfj', 'Married filing jointly'],

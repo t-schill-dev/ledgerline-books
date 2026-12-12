@@ -45,6 +45,24 @@ export interface TaxParams {
   nec1099Threshold: number;
   /** No SE tax below this much net SE earnings. */
   seMinEarnings: number;
+  /** Additional Medicare tax: rate, and the earnings above which it starts for this filing status. */
+  addlMedicareRate: number;
+  addlMedicareThreshold: number;
+  /** Taxable income range above the QBI threshold over which a service business phases out. */
+  qbiPhaseInRange: number;
+  /** Smallest QBI deduction, for at least qbiMinQbi of business income. */
+  qbiMinDeduction: number;
+  qbiMinQbi: number;
+  safeHarbor: {
+    /** Share of this year's tax that keeps the owner safe (0.9). */
+    currentPct: number;
+    /** Share of last year's tax (1.0), or the higher share (1.1) above highAgi. */
+    priorPct: number;
+    priorPctHigh: number;
+    highAgi: number;
+    /** No penalty when the tax owed at filing is under this. */
+    minOwed: number;
+  };
   brackets: [number, number][];
   dueDates: string[];
 }
@@ -60,9 +78,7 @@ export function taxParams(
   if (!years.length) throw new Error('No tax figures loaded from the tax_parameters table');
   const y = years.includes(year) ? year : (years.filter((x) => x <= year).at(-1) ?? years[0]);
   const t = table.get(y)!;
-  // Married filing separately has no rows of its own; its brackets match single
-  // except at the very top, which is close enough for an estimate.
-  const fs = status === 'mfs' ? 'single' : status;
+  const fs = status;
   const v = (code: string): number => {
     const row = t.get(code);
     return Number(row?.get(fs) ?? row?.get('all') ?? row?.get('single') ?? 0);
@@ -85,6 +101,18 @@ export function taxParams(
     stdDeduction: v('STD_DEDUCTION'),
     nec1099Threshold: v('FORM_1099_NEC_THRESHOLD'),
     seMinEarnings: v('SE_MIN_EARNINGS'),
+    addlMedicareRate: v('ADDL_MEDICARE_RATE'),
+    addlMedicareThreshold: v('ADDL_MEDICARE_THRESHOLD'),
+    qbiPhaseInRange: v('QBI_PHASE_IN_RANGE'),
+    qbiMinDeduction: v('QBI_MIN_DEDUCTION'),
+    qbiMinQbi: v('QBI_MIN_DEDUCTION_QBI'),
+    safeHarbor: {
+      currentPct: v('SAFE_HARBOR_CURRENT_PCT'),
+      priorPct: v('SAFE_HARBOR_PRIOR_PCT'),
+      priorPctHigh: v('SAFE_HARBOR_PRIOR_PCT_HIGH'),
+      highAgi: v('SAFE_HARBOR_HIGH_AGI'),
+      minOwed: v('SAFE_HARBOR_MIN_OWED'),
+    },
     brackets: [...brackets, [Infinity, v('BRACKET_TOP_RATE')]],
     dueDates: [1, 2, 3, 4].map((q) => String(t.get(`EST_TAX_DUE_Q${q}`)?.get('all') ?? '')),
   };
@@ -188,7 +216,10 @@ export interface TaxEstimate {
   /** What this year's recorded deductions save in tax. */
   savedSe: number;
   savedIncome: number;
+  /** True when taxable income is over the QBI threshold (the deduction is cut back or gone). */
   qbiLimited: boolean;
+  /** Share of the full 20% QBI deduction that is left: 1 below the threshold, 0 above the range. */
+  qbiFactor: number;
 }
 
 export function incomeTax(taxable: number, brackets: [number, number][]): number {
@@ -205,15 +236,42 @@ export function marginalRate(taxable: number, brackets: [number, number][]): num
   return (brackets.find(([top]) => taxable <= top) ?? brackets.at(-1))?.[1] ?? 0;
 }
 
-function seTax(profit: number, p: TaxParams): number {
+export interface SeTax {
+  /** Social Security and Medicare, plus the additional Medicare tax. */
+  total: number;
+  /** Half of Social Security and Medicare (not the additional tax), deducted from income. */
+  half: number;
+}
+
+/**
+ * Self-employment tax on net profit. Assumes no W-2 wages, so the whole Social Security
+ * wage base is available to the business and the additional Medicare tax counts only
+ * self-employment earnings.
+ */
+export function seTax(profit: number, p: TaxParams): SeTax {
   const base = Math.max(0, profit) * p.seFactor;
-  if (base < p.seMinEarnings) return 0;
-  return Math.min(base, p.ssWageBase) * p.ssRate + base * p.medicareRate;
+  if (base < p.seMinEarnings) return { total: 0, half: 0 };
+  const regular = Math.min(base, p.ssWageBase) * p.ssRate + base * p.medicareRate;
+  const addl = Math.max(0, base - p.addlMedicareThreshold) * p.addlMedicareRate;
+  return { total: regular + addl, half: regular / 2 };
+}
+
+/**
+ * Share of the full QBI deduction left for a specified service business with no W-2
+ * wages: 1 up to the threshold, then (applicable % squared) across the phase-in range,
+ * then 0. The square comes from cutting the income and then the wage-limit excess.
+ */
+export function qbiFactor(preQbi: number, p: TaxParams): number {
+  const over = preQbi - p.qbiThreshold;
+  if (over <= 0) return 1;
+  if (p.qbiPhaseInRange <= 0 || over >= p.qbiPhaseInRange) return 0;
+  const applicable = 1 - over / p.qbiPhaseInRange;
+  return applicable * applicable;
 }
 
 /**
  * Federal estimate: SE tax, half-SE adjustment, standard deduction, QBI at 20%
- * (dropped above the threshold, since consulting and training are specified
+ * (phased out above the threshold, since consulting and training are specified
  * service businesses), then the brackets. State is a flat rate on profit.
  */
 export function estimateTax(
@@ -233,13 +291,16 @@ export function estimateTax(
   const frac = (now - start) / (end - start);
   const proj = totals.profit / frac;
 
-  const se = seTax(proj, p);
-  const agi = proj - se / 2 + opts.otherIncome;
+  const sx = seTax(proj, p);
+  const se = sx.total;
+  const agi = proj - sx.half + opts.otherIncome;
   const preQbi = Math.max(0, agi - p.stdDeduction);
+  const factor = qbiFactor(preQbi, p);
   const qbiLimited = preQbi > p.qbiThreshold;
-  const qbi = qbiLimited
-    ? 0
-    : Math.max(0, Math.min(p.qbiRate * (proj - se / 2), p.qbiRate * preQbi));
+  const qbiIncome = Math.max(0, proj - sx.half);
+  let qbi = p.qbiRate * qbiIncome * factor;
+  if (qbiIncome >= p.qbiMinQbi) qbi = Math.max(qbi, p.qbiMinDeduction);
+  qbi = Math.max(0, Math.min(qbi, p.qbiRate * preQbi));
   const taxable = Math.max(0, preQbi - qbi);
   const it = incomeTax(taxable, p.brackets);
   const m = marginalRate(taxable, p.brackets);
@@ -256,7 +317,7 @@ export function estimateTax(
   const D = totals.deductible;
   const savedSe =
     proj * p.seFactor >= p.seMinEarnings ? D * p.seFactor * (p.ssRate + p.medicareRate) : 0;
-  const savedIncome = Math.max(0, (D - savedSe / 2) * (qbiLimited ? 1 : 1 - p.qbiRate) * m);
+  const savedIncome = Math.max(0, (D - savedSe / 2) * (1 - p.qbiRate * factor) * m);
 
   return {
     projectedProfit: proj,
@@ -273,6 +334,7 @@ export function estimateTax(
     savedSe,
     savedIncome,
     qbiLimited,
+    qbiFactor: factor,
   };
 }
 
@@ -394,4 +456,186 @@ export function necDueDate(rows: readonly TaxParameter[], taxYear: number): stri
   if (dow === 6) d.setUTCDate(d.getUTCDate() + 2);
   if (dow === 0) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------- safe harbor
+
+export interface EstPayment {
+  date: string;
+  amount: number;
+}
+
+/**
+ * Estimated tax payments for a tax year: reviewed "Estimated tax payment" transactions
+ * dated from January 1 through the fourth-quarter due date (mid-January of the next
+ * year, which still counts toward this year). Federal and state payments share one
+ * category, so all of it is treated as federal.
+ */
+export function estimatedPayments(
+  ledger: Transaction[],
+  categories: Category[],
+  year: number,
+  lastDate: string,
+): EstPayment[] {
+  const ids = new Set(categories.filter((c) => c.code === 'estimated_tax').map((c) => c.id));
+  return ledger
+    .filter(
+      (t) =>
+        t.review_status === 'reviewed' &&
+        t.amount < 0 &&
+        ids.has(t.category_id ?? '') &&
+        t.txn_date >= `${year}-01-01` &&
+        t.txn_date <= lastDate,
+    )
+    .map((t) => ({ date: t.txn_date, amount: -t.amount }));
+}
+
+export interface SafeHarborInputs {
+  /** Total tax on last year's return (Form 1040 line 24), or null if not entered. */
+  priorYearTax: number | null;
+  /** Adjusted gross income on last year's return (Form 1040 line 11), or null if not entered. */
+  priorYearAgi: number | null;
+}
+
+export interface SafeHarborQuarter {
+  quarter: number;
+  dueDate: string;
+  /** This quarter's installment. */
+  amount: number;
+  /** Paid in this quarter's window, plus any extra carried over from an earlier one. */
+  paid: number;
+  remaining: number;
+  status: 'paid' | 'late' | 'upcoming';
+}
+
+export interface SafeHarbor {
+  /** Projected federal tax (income tax plus self-employment tax) for the year. */
+  currentYearTax: number;
+  /** 90% of this year's projected tax. */
+  currentYearTarget: number;
+  /** 100% (or 110%) of last year's tax, or null until last year's tax is entered. */
+  priorYearTarget: number | null;
+  /** 1 or 1.1; null until last year's tax is entered. */
+  priorYearPct: number | null;
+  /** Last year's AGI was not entered, so the higher 110% rule was assumed. */
+  assumedHighAgi: boolean;
+  /** Paying this much (the smaller target) over the four quarters avoids the penalty. */
+  requiredAnnual: number;
+  basis: 'prior_year' | 'current_year' | 'none_needed';
+  quarters: SafeHarborQuarter[];
+  paid: number;
+  remaining: number;
+}
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The yearly amount that keeps the owner free of the underpayment penalty, split into
+ * four equal payments. The smaller of 90% of this year's tax and 100% of last year's
+ * tax (110% when last year's AGI was over the limit). No payments are needed when the
+ * year's tax is under the minimum owed. Estimate only.
+ */
+export function safeHarbor(
+  federalTotal: number,
+  payments: readonly EstPayment[],
+  p: TaxParams,
+  inputs: SafeHarborInputs,
+  asOf: string,
+): SafeHarbor {
+  const sh = p.safeHarbor;
+  const currentYearTarget = cents(federalTotal * sh.currentPct);
+  let priorYearPct: number | null = null;
+  let priorYearTarget: number | null = null;
+  const assumedHighAgi = inputs.priorYearTax != null && inputs.priorYearAgi == null;
+  if (inputs.priorYearTax != null) {
+    const high = inputs.priorYearAgi == null || inputs.priorYearAgi > sh.highAgi;
+    priorYearPct = high ? sh.priorPctHigh : sh.priorPct;
+    priorYearTarget = cents(Math.max(0, inputs.priorYearTax) * priorYearPct);
+  }
+  let required = currentYearTarget;
+  let basis: SafeHarbor['basis'] = 'current_year';
+  if (priorYearTarget != null && priorYearTarget <= currentYearTarget) {
+    required = priorYearTarget;
+    basis = 'prior_year';
+  }
+  if (federalTotal < sh.minOwed) {
+    required = 0;
+    basis = 'none_needed';
+  }
+
+  // Equal installments in cents; the last one absorbs the rounding.
+  const each = cents(required / 4);
+  const amounts = [each, each, each, cents(required - each * 3)];
+  const due = p.dueDates;
+  const credit = [0, 0, 0, 0];
+  for (const pay of payments) {
+    // A payment counts toward the first quarter whose due date it meets.
+    const q = due.findIndex((d) => d && pay.date <= d);
+    if (q >= 0) credit[q] += pay.amount;
+  }
+  let carry = 0;
+  let paid = 0;
+  const quarters = amounts.map((amount, i): SafeHarborQuarter => {
+    const available = carry + credit[i];
+    const applied = Math.min(amount, available);
+    carry = available - applied;
+    paid += credit[i];
+    const remaining = cents(amount - applied);
+    const dueDate = due[i] ?? '';
+    return {
+      quarter: i + 1,
+      dueDate,
+      amount,
+      paid: cents(applied),
+      remaining,
+      status: remaining <= 0 ? 'paid' : dueDate && dueDate < asOf ? 'late' : 'upcoming',
+    };
+  });
+  return {
+    currentYearTax: federalTotal,
+    currentYearTarget,
+    priorYearTarget,
+    priorYearPct,
+    assumedHighAgi,
+    requiredAnnual: required,
+    basis,
+    quarters,
+    paid: cents(paid),
+    remaining: cents(Math.max(0, required - paid)),
+  };
+}
+
+export const QUARTERLY_CSV_HEADER = [
+  'Quarter',
+  'Due date',
+  'Amount due',
+  'Paid to date',
+  'Remaining',
+  'Status',
+];
+
+const STATUS_LABEL = { paid: 'Paid', late: 'Past due', upcoming: 'Upcoming' } as const;
+
+/** Rows for the 1040-ES style schedule: one per quarter, a total, then a reminder it is an estimate. */
+export function quarterlyExportRows(sh: SafeHarbor, year: number): (string | number)[][] {
+  const money = (n: number) => n.toFixed(2);
+  const rows: (string | number)[][] = sh.quarters.map((q) => [
+    `Q${q.quarter} ${year}`,
+    q.dueDate,
+    money(q.amount),
+    money(q.paid),
+    money(q.remaining),
+    STATUS_LABEL[q.status],
+  ]);
+  rows.push([
+    'Total',
+    '',
+    money(sh.requiredAnnual),
+    money(sh.quarters.reduce((s, q) => s + q.paid, 0)),
+    money(sh.quarters.reduce((s, q) => s + q.remaining, 0)),
+    '',
+  ]);
+  rows.push([]);
+  rows.push(['Estimate for your CPA to review. Not tax advice and not filed with the IRS.']);
+  return rows;
 }

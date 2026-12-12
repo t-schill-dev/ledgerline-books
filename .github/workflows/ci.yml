@@ -17,6 +17,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check the build against the content security policy
+        run: npm run check:csp
 
   database:
     runs-on: ubuntu-latest
