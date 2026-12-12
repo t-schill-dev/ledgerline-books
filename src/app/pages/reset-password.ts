@@ -5,11 +5,12 @@ import { markActive } from '../core/activity';
 import { APP_CONFIG } from '../core/app-config';
 import { BooksStore } from '../core/books.store';
 import { newPasswordProblem } from '../core/password';
+import { PasswordInput } from '../shared/password-input';
 
 /** Opened from the password reset email: choose a new password. */
 @Component({
   selector: 'app-reset-password',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, PasswordInput],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<form class="panel auth" (ngSubmit)="save()">
     <div>
@@ -26,22 +27,20 @@ import { newPasswordProblem } from '../core/password';
     } @else {
       <div class="field">
         <label for="rpNew">New password</label>
-        <input
-          id="rpNew"
+        <app-password-input
+          inputId="rpNew"
           name="next"
-          type="password"
           autocomplete="new-password"
-          [(ngModel)]="next"
+          [(value)]="next"
         />
       </div>
       <div class="field">
         <label for="rpConfirm">New password again</label>
-        <input
-          id="rpConfirm"
+        <app-password-input
+          inputId="rpConfirm"
           name="confirm"
-          type="password"
           autocomplete="new-password"
-          [(ngModel)]="confirm"
+          [(value)]="confirm"
         />
       </div>
       <p class="sub" style="margin:0;font-size:12px">At least {{ minLength }} characters.</p>
