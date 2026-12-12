@@ -25,7 +25,7 @@ import { PeoplePanel } from './people-panel';
 import { RuleDialog } from '../../shared/rule-dialog';
 import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
-import { openTellerConnect } from '../../core/teller-connect';
+import { openPlaidLink } from '../../core/plaid-connect';
 import { AiPanel } from './ai-panel';
 import { ConnectorPanel } from './connector-panel';
 import { PasswordPanel } from './password-panel';
@@ -176,12 +176,12 @@ export class Settings implements OnInit {
     return names.length ? names.join(', ') : 'No accounts linked';
   }
 
-  /** Demo only: real connections go through Teller Connect once it is set up. */
+  /** Demo only: real connections go through Plaid's sign-in window. */
   protected async connectDemo(): Promise<void> {
     const name = this.newBank().trim();
     if (!name) return this.toast.show('Enter the bank name');
     await this.store.addConnection({
-      provider: 'teller',
+      provider: 'plaid',
       institution_name: name,
       status: 'active',
       last_synced_at: new Date().toISOString(),
@@ -191,15 +191,11 @@ export class Settings implements OnInit {
     this.toast.show(`${name} connected (demo)`);
   }
 
-  /** Opens Teller's sign-in window (real mode only). */
-  protected async connectBank(enrollmentId: string | null = null): Promise<void> {
+  /** Opens Plaid's sign-in window (real mode only). */
+  protected async connectBank(): Promise<void> {
     this.busyId.set('new');
     try {
-      const e = await openTellerConnect({
-        applicationId: this.store.tellerApplicationId,
-        environment: this.store.tellerEnvironment,
-        enrollmentId,
-      });
+      const e = await openPlaidLink(await this.store.bankLinkToken());
       if (!e) return;
       const r = await this.store.connectBank(e);
       this.toast.show(
@@ -227,14 +223,28 @@ export class Settings implements OnInit {
       }
       return;
     }
-    if (!this.store.isDemo) return this.toast.show('Bank sync starts once Teller is set up');
+    if (!this.store.isDemo) return this.toast.show('Bank sync starts once the bank feed is set up');
     await this.run(c, { status: 'active', last_error: null, last_synced_at: now() });
     this.toast.show(`${c.institution_name} is up to date`);
   }
 
   protected async reauth(c: BankConnection): Promise<void> {
-    if (this.store.bankFeedConfigured) return this.connectBank(c.provider_enrollment_id);
-    if (!this.store.isDemo) return this.toast.show('Signing in again needs Teller to be set up');
+    if (this.store.bankFeedConfigured) {
+      this.busyId.set(c.id);
+      try {
+        const done = await openPlaidLink(await this.store.bankLinkToken(c), true);
+        if (!done) return;
+        const r = await this.store.syncBank(c);
+        this.toast.show(r.error ?? `Signed in again · ${r.inserted} new to review`);
+      } catch (err) {
+        this.toast.show(err instanceof Error ? err.message : 'Could not sign in to the bank');
+      } finally {
+        this.busyId.set(null);
+      }
+      return;
+    }
+    if (!this.store.isDemo)
+      return this.toast.show('Signing in again needs the bank feed to be set up');
     await this.run(c, { status: 'active', last_error: null, last_synced_at: now() });
     this.toast.show(`Signed in to ${c.institution_name} again`);
   }

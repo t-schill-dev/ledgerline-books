@@ -1,21 +1,29 @@
 import { authenticate, supabaseVerifier, Verifier } from './auth';
 import { anthropicClient, ClaudeClient } from './claude';
-import { disconnect, enroll, syncNow, webhook } from './bankfeed';
+import { disconnect, enroll, linkToken, syncNow, webhook } from './bankfeed';
 import { categorize, Deps } from './categorize';
 import { readDocument } from './documents';
 import { authenticateMcp, handleRpc } from './mcp';
-import { approve, authorize, authServerMetadata, oauthError, protectedResourceMetadata, register, token } from './oauth';
+import {
+  approve,
+  authorize,
+  authServerMetadata,
+  oauthError,
+  protectedResourceMetadata,
+  register,
+  token,
+} from './oauth';
 import { Db } from './db';
 import { Env, flag } from './env';
 import { errorResponse, HttpError, json } from './errors';
 import { assertFeatureOn, loadSettings, monthlyUsage } from './guard';
-import { tellerApi, TellerApi } from './teller';
+import { plaidApi, PlaidApi } from './plaid';
 
 export interface Services {
   verify: Verifier;
   claude: ClaudeClient;
   fetch: typeof fetch;
-  teller: TellerApi;
+  plaid: PlaidApi;
   now: () => Date;
 }
 
@@ -42,8 +50,7 @@ export function createHandler(make: (env: Env) => Services) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
       const url = new URL(request.url);
-      if (url.pathname === '/health')
-        return json({ ok: true, ai_enabled: flag(env.AI_ENABLED) }, 200, cors);
+      if (url.pathname === '/health') return json({ ok: true, ai_enabled: flag(env.AI_ENABLED) }, 200, cors);
 
       const svc = make(env);
       // Full-access database client, used only by the bank feed (the webhook has no signed-in user).
@@ -52,12 +59,12 @@ export function createHandler(make: (env: Env) => Services) {
           throw new HttpError(503, 'not_configured', 'The bank feed is not set up yet.');
         return new Db(env, env.SUPABASE_SERVICE_ROLE_KEY, svc.fetch, env.SUPABASE_SERVICE_ROLE_KEY);
       };
-      const bank = { teller: svc.teller, now: svc.now };
+      const bank = { plaid: svc.plaid, now: svc.now };
 
-      if (url.pathname === '/webhooks/teller' && request.method === 'POST') {
+      if (url.pathname === '/webhooks/plaid' && request.method === 'POST') {
         const raw = await request.text();
         if (raw.length > 1_000_000) throw new HttpError(413, 'too_big', 'Too big.');
-        const out = await webhook(env, serviceDb(), bank, raw, request.headers.get('teller-signature'));
+        const out = await webhook(env, serviceDb(), bank, raw, request.headers.get('plaid-verification'));
         return json(out, 200, cors);
       }
 
@@ -75,7 +82,8 @@ export function createHandler(make: (env: Env) => Services) {
           throw e;
         }
       }
-      if (url.pathname === '/oauth/authorize' && request.method === 'GET') return await authorize(env, request, svc.now());
+      if (url.pathname === '/oauth/authorize' && request.method === 'GET')
+        return await authorize(env, request, svc.now());
       if (url.pathname === '/oauth/token' && request.method === 'POST') {
         try {
           const form = new URLSearchParams(await request.text());
@@ -87,7 +95,9 @@ export function createHandler(make: (env: Env) => Services) {
       }
       if (url.pathname === '/mcp') {
         if (request.method !== 'POST')
-          return json({ error: { code: 'method_not_allowed', message: 'Use POST.' } }, 405, { allow: 'POST' });
+          return json({ error: { code: 'method_not_allowed', message: 'Use POST.' } }, 405, {
+            allow: 'POST',
+          });
         const db2 = serviceDb();
         let session;
         try {
@@ -162,6 +172,14 @@ export function createHandler(make: (env: Env) => Services) {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         return json(await approve(env, db, caller, svc.now(), body), 200, cors);
       }
+      if (url.pathname === '/v1/bank/link-token' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return json(
+          await linkToken(env, db, serviceDb(), bank, caller, body, `${url.origin}/webhooks/plaid`),
+          200,
+          cors,
+        );
+      }
       if (url.pathname === '/v1/bank/enroll' && request.method === 'POST') {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         return json(await enroll(env, db, serviceDb(), bank, caller, body), 200, cors);
@@ -188,7 +206,7 @@ const handler = createHandler((env) => ({
   verify: supabaseVerifier(env),
   claude: anthropicClient(env.ANTHROPIC_API_KEY ?? ''),
   fetch,
-  teller: tellerApi(env),
+  plaid: plaidApi(env),
   now: () => new Date(),
 }));
 
