@@ -26,6 +26,17 @@ export interface Business {
   created_at: string;
 }
 
+/** One time the books were closed through a month end; reopening fills the last two fields. */
+export interface PeriodClose {
+  id: Id;
+  business_id: Id;
+  period_end: string;
+  closed_by: Id | null;
+  closed_at: string;
+  reopened_at: string | null;
+  reopen_reason: string | null;
+}
+
 export type AccountType =
   | 'checking'
   | 'savings'
@@ -256,6 +267,7 @@ export interface Tables {
   mileage_logs: MileageLog;
   backups: Backup;
   client_errors: ClientError;
+  period_closes: PeriodClose;
   tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;
