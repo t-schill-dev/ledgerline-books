@@ -2,7 +2,7 @@
 # The Supabase origin below is the project in config/supabase.json; scripts/set-env.mjs
 # swaps it when SUPABASE_URL is set for a build. See docs/security-headers.md.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://hxlnklwzvdmrorzeozug.supabase.co; connect-src 'self' https://hxlnklwzvdmrorzeozug.supabase.co wss://hxlnklwzvdmrorzeozug.supabase.co; frame-src blob: https://hxlnklwzvdmrorzeozug.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.teller.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://hxlnklwzvdmrorzeozug.supabase.co; connect-src 'self' https://hxlnklwzvdmrorzeozug.supabase.co wss://hxlnklwzvdmrorzeozug.supabase.co; frame-src blob: https://hxlnklwzvdmrorzeozug.supabase.co https://teller.io https://*.teller.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
