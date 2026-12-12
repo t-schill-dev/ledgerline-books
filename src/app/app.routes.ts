@@ -9,6 +9,16 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/reset-password').then((m) => m.ResetPassword),
   },
   {
+    path: 'connect-claude',
+    canActivate: [signedIn, setupDone],
+    loadComponent: () => import('./pages/connect-claude').then((m) => m.ConnectClaude),
+  },
+  {
+    path: 'invite',
+    canActivate: [signedIn],
+    loadComponent: () => import('./pages/invite').then((m) => m.Invite),
+  },
+  {
     path: 'setup',
     canActivate: [signedIn],
     loadComponent: () => import('./pages/setup/setup').then((m) => m.Setup),
@@ -48,12 +58,21 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/accounts/account-detail').then((m) => m.AccountDetail),
       },
       {
+        path: 'accounts/:id/reconcile',
+        loadComponent: () => import('./pages/accounts/reconcile').then((m) => m.Reconcile),
+      },
+      {
         path: 'files',
         loadComponent: () => import('./pages/files/files').then((m) => m.Files),
       },
       {
         path: 'reports',
         loadComponent: () => import('./pages/reports/reports').then((m) => m.Reports),
+      },
+      {
+        path: 'reports/estimated-tax',
+        loadComponent: () =>
+          import('./pages/reports/estimated-tax-sheet').then((m) => m.EstimatedTaxSheet),
       },
       {
         path: 'settings',

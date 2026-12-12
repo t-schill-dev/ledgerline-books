@@ -1,9 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
+import { confidenceLabel } from '../../core/ai';
 import { BooksStore } from '../../core/books.store';
 import { money, shortDate } from '../../core/format';
 import { Transaction } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
 import { CategorySelect } from '../../shared/category-select';
+import { ReadDocDialog } from '../../shared/read-doc-dialog';
 import { RuleDialog } from '../../shared/rule-dialog';
 import { Toast } from '../../shared/toast.service';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -11,11 +20,11 @@ import { TxnDrawer } from '../../shared/txn-drawer';
 /** New transactions with their suggested category, waiting for the owner to accept. */
 @Component({
   selector: 'app-review',
-  imports: [PageHead, CategorySelect, RuleDialog, TxnDrawer],
+  imports: [PageHead, CategorySelect, RuleDialog, TxnDrawer, ReadDocDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './review.html',
 })
-export class Review {
+export class Review implements OnInit {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly money = money;
@@ -24,8 +33,16 @@ export class Review {
   protected readonly picks = signal<Record<string, string | null>>({});
   protected readonly ruleFor = signal<Transaction | null>(null);
   protected readonly open = signal<string | null>(null);
+  protected readonly asking = signal(false);
+  protected readonly reading = signal(false);
+  protected readonly confidence = confidenceLabel;
   protected readonly items = this.store.reviewQueue;
   protected readonly count = computed(() => this.items().length);
+
+  ngOnInit(): void {
+    // Rows added in the background (the bank feed) get rule and past-match suggestions on first view.
+    if (!this.store.isDemo) void this.store.suggestForNew();
+  }
 
   protected pick(t: Transaction): string | null {
     return this.picks()[t.id] ?? t.suggested_category_id;
@@ -49,6 +66,34 @@ export class Review {
     if (!id) return this.toast.show('Choose a category first');
     await this.store.accept(t, id);
     this.toast.show(`Filed as ${this.store.categoryName(id)}`);
+  }
+
+  /** Files Claude's pick for one transaction, after the owner pressed the button. */
+  protected async useAi(t: Transaction): Promise<void> {
+    if (!t.ai_category_id) return;
+    await this.store.accept(t, t.ai_category_id);
+    this.toast.show(`Filed as ${this.store.categoryName(t.ai_category_id)}`);
+  }
+
+  protected async rejectAi(t: Transaction): Promise<void> {
+    await this.store.rejectAi(t);
+    this.toast.show('Suggestion removed');
+  }
+
+  protected async askClaude(): Promise<void> {
+    this.asking.set(true);
+    try {
+      const r = await this.store.askClaude();
+      this.toast.show(
+        r.suggested
+          ? `Claude made ${r.suggested} suggestion${r.suggested === 1 ? '' : 's'}${r.unsure ? ` · ${r.unsure} it could not tell` : ''}`
+          : 'Claude could not tell for these',
+      );
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Claude could not help this time');
+    } finally {
+      this.asking.set(false);
+    }
   }
 
   protected async acceptAll(): Promise<void> {

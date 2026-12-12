@@ -1,26 +1,40 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { AuthUser, BACKEND } from './backend';
+import { environment } from '../../environments/environment';
+import { AiClient, chunk } from './ai';
+import { Enrollment } from './teller-connect';
+import { AuthUser, BACKEND, MfaState } from './backend';
+import { pickBusiness, roleIn } from './roles';
 import { suggest } from './categorize';
 import { cents } from './format';
+import { SplitLine } from './splits';
 import { isGuest } from './guest';
 import {
   Account,
+  AiSettings,
+  McpToken,
   BankConnection,
   Business,
   CategorizationRule,
   Category,
   CategoryPreference,
+  BusinessInvite,
+  BusinessMember,
+  PendingInvite,
   FileRecord,
   MileageLog,
+  Reconciliation,
+  PeriodClose,
   TaxParameter,
   FilingStatus,
   ImportBatch,
   Profile,
   Transaction,
   TransactionFile,
+  TransactionSplit,
 } from './models';
-import { categoryForFolder, folderForCategory, retainUntil, sha256 } from './filing';
+import { categoryForFolder, folderForCategory, NEEDS_FOLDER, retainUntil, sha256 } from './filing';
 import { clearActive, isIdle, markActive, readLastActive } from './activity';
+import { isLocked } from './periods';
 import { effectiveCategories, isRequiredCategory, sortCategories } from './categories';
 
 /**
@@ -32,11 +46,23 @@ export class BooksStore {
   readonly backend = inject(BACKEND);
 
   readonly user = signal<AuthUser | null>(null);
+  /** Two-factor state; needsCode means the sign-in is not finished until the code is entered. */
+  readonly mfa = signal<MfaState>({ enrolled: false, needsCode: false, factorId: null });
+  /** Set when a recovery code just turned the authenticator off, so Settings can say so. */
+  readonly mfaTurnedOffByRecovery = signal(false);
   readonly loaded = signal(false);
   readonly error = signal<string | null>(null);
 
   readonly profile = signal<Profile | null>(null);
   readonly business = signal<Business | null>(null);
+  /** Owner or assistant for the open business. */
+  readonly role = computed(() => roleIn(this.user()?.id, this.business()));
+  readonly isOwner = computed(() => this.role() === 'owner');
+  /** Who has access, and invitations not yet accepted (owner only sees invitations). */
+  readonly members = signal<BusinessMember[]>([]);
+  readonly invites = signal<BusinessInvite[]>([]);
+  /** Invitations addressed to the signed-in person while they have no books open. */
+  readonly myInvites = signal<PendingInvite[]>([]);
   readonly accounts = signal<Account[]>([]);
   /** Category rows as stored: shared system ones and the business's own. */
   readonly categoryRows = signal<Category[]>([]);
@@ -47,11 +73,35 @@ export class BooksStore {
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
   );
   readonly transactions = signal<Transaction[]>([]);
+  /** Lines of split transactions. */
+  readonly splits = signal<TransactionSplit[]>([]);
   readonly rules = signal<CategorizationRule[]>([]);
   readonly files = signal<FileRecord[]>([]);
   readonly fileLinks = signal<TransactionFile[]>([]);
   readonly trips = signal<MileageLog[]>([]);
   readonly connections = signal<BankConnection[]>([]);
+  /** Claude switch and monthly cap for this business; null until saved once. */
+  readonly aiSettings = signal<AiSettings | null>(null);
+  /** Connections the owner approved for claude.ai. */
+  readonly mcpTokens = signal<McpToken[]>([]);
+  /** The claude.ai connector can be offered: the build knows the worker address. */
+  readonly mcpConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
+  readonly mcpUrl = environment.aiApiUrl ? `${environment.aiApiUrl}/mcp` : '';
+  /** Claude help is only offered when the build knows the AI worker and the owner turned it on. */
+  readonly aiAvailable = computed(
+    () => !this.isDemo && !!environment.aiApiUrl && !!this.aiSettings()?.ai_enabled,
+  );
+  /** Teller bank feed: the build knows the AI worker address and a Teller application id. */
+  readonly bankFeedConfigured =
+    this.backend.mode === 'supabase' && !!environment.aiApiUrl && !!environment.tellerApplicationId;
+  readonly tellerApplicationId = environment.tellerApplicationId;
+  readonly tellerEnvironment = environment.tellerEnvironment;
+  /** The AI worker is part of this build, so Settings can show the switch (off by default). */
+  readonly aiConfigured = !!environment.aiApiUrl && this.backend.mode === 'supabase';
+  /** Statements matched against accounts, including undone ones. */
+  readonly reconciliations = signal<Reconciliation[]>([]);
+  /** Every time the books were closed (and reopened), oldest first. */
+  readonly closes = signal<PeriodClose[]>([]);
   /** Tax figures from the tax_parameters table. */
   readonly taxParameters = signal<TaxParameter[]>([]);
 
@@ -61,17 +111,24 @@ export class BooksStore {
   /** Set when the session was ended for inactivity, so Login can say why. */
   readonly signedOutIdle = signal(false);
   readonly setupDone = computed(() => !!this.business()?.setup_completed_at);
-  /** Transactions that are not deleted, newest first. */
-  readonly ledger = computed(() =>
+  /** Transactions that are not deleted, newest first (includes ones still pending approval). */
+  private readonly live = computed(() =>
     this.transactions()
       .filter((t) => !t.deleted_at)
       .sort(
         (a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at),
       ),
   );
+  /**
+   * The books: everything live except transactions still pending approval (those the claude.ai
+   * connector proposed). Reports, totals and the tax estimate all read this.
+   */
+  readonly ledger = computed(() => this.live().filter((t) => t.status !== 'pending'));
   readonly reviewQueue = computed(() =>
-    this.ledger().filter((t) => t.review_status === 'needs_review'),
+    this.live().filter((t) => t.review_status === 'needs_review'),
   );
+  /** Transactions dated on or before this day are locked; null when nothing is closed. */
+  readonly closedThrough = computed(() => this.business()?.books_closed_through ?? null);
   readonly categoryByCode = computed(
     () =>
       new Map(
@@ -110,18 +167,27 @@ export class BooksStore {
       this.user.set(user);
       if (!user) return;
       if (!this.isDemo) markActive();
-      const [profiles, businesses, categories, taxParameters] = await Promise.all([
-        this.backend.select('profiles', { id: user.id }),
-        this.backend.select('businesses', { owner_id: user.id }),
+      // With an authenticator set up, the password alone opens nothing (the database
+      // agrees); stop here until the code has been entered.
+      const mfa = await this.backend.mfaState();
+      this.mfa.set(mfa);
+      if (mfa.needsCode) return;
+      const [businesses, categories, taxParameters] = await Promise.all([
+        this.backend.select('businesses'),
         this.backend.select('categories'),
         this.backend.select('tax_parameters'),
       ]);
       if (!taxParameters.length) throw new Error('Tax figures are missing from the database');
       this.taxParameters.set(taxParameters);
-      this.profile.set(profiles[0] ?? null);
-      const business = businesses[0] ?? null;
+      const business = pickBusiness(user.id, businesses);
       this.business.set(business);
+      // An assistant reads the owner's tax profile, so load the owner's, not their own.
+      const profiles = await this.backend.select('profiles', { id: business?.owner_id ?? user.id });
+      this.profile.set(profiles[0] ?? null);
       this.categoryRows.set(categories);
+      // Someone invited to a business lands on the invitation, not the setup wizard.
+      if (!business?.setup_completed_at && !this.isDemo)
+        this.myInvites.set(await this.backend.pendingInvites());
       if (business) await this.loadBusinessData(business.id);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
@@ -132,26 +198,66 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks, trips, connections, prefs] =
-      await Promise.all([
-        this.backend.select('accounts', { business_id: businessId }),
-        this.backend.select('transactions', { business_id: businessId }),
-        this.backend.select('categorization_rules', { business_id: businessId }),
-        this.backend.select('files', { business_id: businessId }),
-        this.backend.select('transaction_files'),
-        this.backend.select('mileage_logs', { business_id: businessId }),
-        this.backend.select('bank_connections', { business_id: businessId }),
-        this.backend.select('category_preferences', { business_id: businessId }),
-      ]);
+    const [
+      accounts,
+      transactions,
+      splits,
+      rules,
+      files,
+      fileLinks,
+      trips,
+      connections,
+      prefs,
+      closes,
+      recs,
+    ] = await Promise.all([
+      this.backend.select('accounts', { business_id: businessId }),
+      this.backend.select('transactions', { business_id: businessId }),
+      this.backend.select('transaction_splits'),
+      this.backend.select('categorization_rules', { business_id: businessId }),
+      this.backend.select('files', { business_id: businessId }),
+      this.backend.select('transaction_files'),
+      this.backend.select('mileage_logs', { business_id: businessId }),
+      this.backend.select('bank_connections', { business_id: businessId }),
+      this.backend.select('category_preferences', { business_id: businessId }),
+      this.backend.select('period_closes', { business_id: businessId }),
+      this.backend.select('reconciliations', { business_id: businessId }),
+    ]);
+    this.reconciliations.set(recs.sort((a, b) => a.created_at.localeCompare(b.created_at)));
+    this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
+    if (!this.isDemo) {
+      this.members.set(await this.backend.select('business_members', { business_id: businessId }));
+      this.invites.set(
+        this.isOwner()
+          ? (await this.backend.select('business_invites', { business_id: businessId })).filter(
+              (i) => !i.accepted_at,
+            )
+          : [],
+      );
+    }
     this.trips.set(trips);
     this.connections.set(connections);
     this.accounts.set(accounts);
     this.transactions.set(transactions);
+    const txnIds = new Set(transactions.map((t) => t.id));
+    this.splits.set(splits.filter((l) => txnIds.has(l.transaction_id)));
     this.rules.set(rules);
     this.files.set(files);
     const ids = new Set(files.map((f) => f.id));
     this.fileLinks.set(fileLinks.filter((l) => ids.has(l.file_id)));
+    // Optional feature: a database without the AI table yet must not break loading.
+    this.mcpTokens.set(
+      await this.backend
+        .select('mcp_tokens', { business_id: businessId })
+        .catch(() => [] as McpToken[]),
+    );
+    this.aiSettings.set(
+      await this.backend
+        .select('ai_settings', { business_id: businessId })
+        .then((rows) => rows[0] ?? null)
+        .catch(() => null),
+    );
   }
 
   async signIn(email: string, password: string): Promise<void> {
@@ -165,17 +271,26 @@ export class BooksStore {
     await this.backend.signOut();
     clearActive();
     this.user.set(null);
+    this.mfa.set({ enrolled: false, needsCode: false, factorId: null });
     this.profile.set(null);
     this.business.set(null);
+    this.members.set([]);
+    this.invites.set([]);
+    this.myInvites.set([]);
     this.categoryRows.set([]);
     this.categoryPrefs.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
+    this.splits.set([]);
     this.rules.set([]);
     this.files.set([]);
     this.fileLinks.set([]);
     this.trips.set([]);
     this.connections.set([]);
+    this.aiSettings.set(null);
+    this.mcpTokens.set([]);
+    this.reconciliations.set([]);
+    this.closes.set([]);
     this.loading = null;
   }
 
@@ -303,9 +418,33 @@ export class BooksStore {
       this.categoryByCode().get('uncategorized')!.id;
     const cat = this.categoryById().get(category_id);
     const patch: Partial<Transaction> = { category_id, review_status: 'reviewed' };
+    // Accepting is the owner's approval of something Claude proposed through the connector.
+    if (t.status === 'pending') patch.status = 'posted';
     if (cat && t.business_use_pct === 100 && cat.default_business_use_pct !== 100)
       patch.business_use_pct = cat.default_business_use_pct;
     return this.updateTransaction(t.id, patch);
+  }
+
+  /** The split lines of a transaction, in the order they were saved. */
+  splitsFor(transactionId: string): TransactionSplit[] {
+    return this.splits().filter((l) => l.transaction_id === transactionId);
+  }
+
+  /**
+   * Saves the split lines of a transaction in one step (an empty list removes the split).
+   * The backend checks that the lines add up to the transaction to the cent.
+   */
+  async saveSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
+    await this.backend.setSplits(transactionId, lines);
+    const [txn] = await this.backend.select('transactions', { id: transactionId });
+    const fresh = await this.backend.select('transaction_splits', {
+      transaction_id: transactionId,
+    });
+    this.transactions.update((list) => list.map((x) => (x.id === transactionId ? txn : x)));
+    this.splits.update((list) => [
+      ...list.filter((l) => l.transaction_id !== transactionId),
+      ...fresh,
+    ]);
   }
 
   /** Transactions are kept for the retention period, so "delete" only hides them. */
@@ -329,6 +468,68 @@ export class BooksStore {
 
   updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
     return this.backend.update('import_batches', id, patch);
+  }
+
+  // ------------------------------------------------------------ reconciliation
+
+  /** Reconciles the ticked transactions against a statement, then refreshes what changed. */
+  async reconcile(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    await this.backend.reconcileAccount(accountId, statementDate, endingBalance, transactionIds);
+    await this.refreshReconciliation(accountId);
+  }
+
+  /** Undoes the latest reconciliation of its account. */
+  async undoReconciliation(r: Reconciliation): Promise<void> {
+    await this.backend.undoReconciliation(r.id);
+    await this.refreshReconciliation(r.account_id);
+  }
+
+  private async refreshReconciliation(accountId: string): Promise<void> {
+    const b = this.requireBusiness();
+    const [txns, recs, [account]] = await Promise.all([
+      this.backend.select('transactions', { account_id: accountId }),
+      this.backend.select('reconciliations', { business_id: b.id }),
+      this.backend.select('accounts', { id: accountId }),
+    ]);
+    const byId = new Map(txns.map((t) => [t.id, t]));
+    this.transactions.update((list) => list.map((t) => byId.get(t.id) ?? t));
+    this.reconciliations.set(recs.sort((a, c) => a.created_at.localeCompare(c.created_at)));
+    this.accounts.update((list) => list.map((x) => (x.id === accountId ? account : x)));
+  }
+
+  // ------------------------------------------------------------ closed periods
+
+  /** True when the transaction is in a month that has been closed. */
+  isLocked(t: Pick<Transaction, 'txn_date'>): boolean {
+    return isLocked(t.txn_date, this.closedThrough());
+  }
+
+  /** Closes the books through a month end, then refreshes the lock date and history. */
+  async closePeriod(through: string): Promise<void> {
+    const b = this.requireBusiness();
+    await this.backend.closePeriod(b.id, through);
+    await this.refreshPeriods(b.id);
+  }
+
+  /** Reopens the latest closed month; the reason is kept with the close record. */
+  async reopenPeriod(reason: string): Promise<void> {
+    const b = this.requireBusiness();
+    await this.backend.reopenPeriod(b.id, reason);
+    await this.refreshPeriods(b.id);
+  }
+
+  private async refreshPeriods(businessId: string): Promise<void> {
+    const [[business], closes] = await Promise.all([
+      this.backend.select('businesses', { id: businessId }),
+      this.backend.select('period_closes', { business_id: businessId }),
+    ]);
+    this.business.set(business);
+    this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
   }
 
   // ------------------------------------------------------------ files
@@ -454,7 +655,8 @@ export class BooksStore {
 
   async updateProfile(patch: Partial<Profile>): Promise<void> {
     const user = this.user();
-    if (!user || !this.profile()) return;
+    // The tax profile belongs to the owner; an assistant can read it but not change it.
+    if (!user || !this.profile() || !this.isOwner()) return;
     this.profile.set(await this.backend.update('profiles', user.id, patch));
   }
 
@@ -463,7 +665,179 @@ export class BooksStore {
     this.business.set(await this.backend.update('businesses', b.id, patch));
   }
 
+  // ------------------------------------------------------------ Claude help
+
+  private aiClient(): AiClient {
+    return new AiClient(environment.aiApiUrl, this.backend);
+  }
+
+  /** Waiting transactions that rules and past matches could not sort. */
+  readonly aiCandidates = computed(() =>
+    this.reviewQueue().filter(
+      (t) => !t.category_id && !t.suggested_category_id && !t.ai_category_id,
+    ),
+  );
+
+  /**
+   * Asks Claude about waiting transactions that have no suggestion yet. Claude's answer is
+   * saved beside the transaction as a suggestion only; the owner still accepts each one.
+   */
+  async askClaude(
+    list: Transaction[] = this.aiCandidates(),
+  ): Promise<{ suggested: number; unsure: number; spentCents: number; capCents: number }> {
+    const b = this.requireBusiness();
+    let suggested = 0;
+    let unsure = 0;
+    let usage = { spent_cents: 0, cap_cents: 0 };
+    for (const ids of chunk(
+      list.map((t) => t.id),
+      20,
+    )) {
+      const reply = await this.aiClient().categorize(b.id, ids);
+      usage = reply.usage;
+      unsure += reply.skipped.length;
+      for (const s of reply.suggestions) {
+        await this.updateTransaction(s.transaction_id, {
+          ai_category_id: s.category_id,
+          ai_confidence: s.confidence,
+          ai_reason: s.reason,
+        });
+        suggested++;
+      }
+    }
+    return { suggested, unsure, spentCents: usage.spent_cents, capCents: usage.cap_cents };
+  }
+
+  /** Claude reads a receipt, invoice or statement into draft rows. Nothing is saved yet. */
+  readDocument(file: File) {
+    return this.aiClient().readDocument(this.requireBusiness().id, file);
+  }
+
+  /**
+   * Adds the rows the owner checked as waiting transactions (never filed), then stores the
+   * document and links it to them. Rules and past matches still suggest a category.
+   */
+  async addFromDocument(
+    file: File,
+    kind: 'receipt' | 'statement',
+    accountId: string,
+    rows: { txn_date: string; payee_name: string; description_raw: string; amount: number }[],
+    vendor: string | null,
+  ): Promise<Transaction[]> {
+    const created = await this.addTransactions(
+      rows.map((r) => ({
+        account_id: accountId,
+        txn_date: r.txn_date,
+        amount: r.amount,
+        payee_name: r.payee_name,
+        description_raw: r.description_raw,
+        source: 'upload' as const,
+        review_status: 'needs_review' as const,
+      })),
+    );
+    const { hash, existing } = await this.findDuplicate(file);
+    // A document that is already filed is linked, not stored twice.
+    const stored =
+      existing ??
+      (await this.saveFile(file, {
+        file_name: file.name,
+        original_name: file.name,
+        folder_path: NEEDS_FOLDER,
+        kind,
+        vendor_name: vendor,
+        amount: kind === 'receipt' && rows.length === 1 ? Math.abs(rows[0].amount) : null,
+        doc_date: rows[0]?.txn_date ?? null,
+        hash,
+      }));
+    for (const t of created) await this.linkFile(t.id, stored.id);
+    return created;
+  }
+
+  /** The owner said no to Claude's suggestion. It goes away and the transaction keeps waiting. */
+  rejectAi(t: Transaction): Promise<Transaction> {
+    return this.updateTransaction(t.id, {
+      ai_category_id: null,
+      ai_confidence: null,
+      ai_reason: null,
+    });
+  }
+
+  async saveAiSettings(input: { ai_enabled: boolean; monthly_cap_cents: number }): Promise<void> {
+    const b = this.requireBusiness();
+    const patch = { ...input, updated_at: new Date().toISOString() };
+    const current = this.aiSettings();
+    const saved = current
+      ? await this.backend.update('ai_settings', current.id, patch)
+      : (await this.backend.insert('ai_settings', [{ business_id: b.id, ...patch }]))[0];
+    this.aiSettings.set(saved);
+  }
+
+  /** Asks the worker to finish a claude.ai sign-in. Returns the address to send the browser to. */
+  approveConnector(
+    request: string,
+    businessId: string,
+    scope: 'read' | 'read_write',
+    deny = false,
+  ) {
+    return this.aiClient().approveConnector({ request, business_id: businessId, scope, deny });
+  }
+
+  async revokeConnector(id: string): Promise<void> {
+    const t = await this.backend.update('mcp_tokens', id, { revoked_at: new Date().toISOString() });
+    this.mcpTokens.update((l) => l.map((x) => (x.id === id ? t : x)));
+  }
+
+  aiUsage() {
+    return this.aiClient().usage(this.requireBusiness().id);
+  }
+
   // ------------------------------------------------------------ bank connections
+
+  /** Saves a finished Teller sign-in, then loads what the first sync brought in. */
+  async connectBank(e: Enrollment): Promise<{ inserted: number; error?: string }> {
+    const b = this.requireBusiness();
+    const r = await this.aiClient().bankEnroll(b.id, e);
+    await this.reload();
+    await this.suggestForNew();
+    return { inserted: r.sync.inserted, error: r.sync.error };
+  }
+
+  async syncBank(
+    c: BankConnection,
+  ): Promise<{ inserted: number; error?: string; recent?: boolean }> {
+    const r = await this.aiClient().bankSync(c.id);
+    if ('skipped' in r) return { inserted: 0, recent: true };
+    await this.reload();
+    await this.suggestForNew();
+    return { inserted: r.inserted, error: r.error };
+  }
+
+  async disconnectBank(c: BankConnection): Promise<void> {
+    await this.aiClient().bankDisconnect(c.id);
+    await this.reload();
+  }
+
+  /**
+   * Runs rules and past matches on waiting transactions that have never been looked at, such as
+   * rows the bank feed added in the background. Existing suggestions are left alone.
+   */
+  async suggestForNew(): Promise<number> {
+    const history = this.ledger().filter((t) => t.review_status === 'reviewed');
+    let changed = 0;
+    for (const t of this.reviewQueue()) {
+      if (t.suggestion_source || t.suggested_category_id || t.ai_category_id) continue;
+      const s = suggest(t, this.rules(), history);
+      if (!s) continue;
+      await this.updateTransaction(t.id, {
+        suggested_category_id: s.category_id,
+        suggestion_source: s.source,
+        ai_reason: s.reason,
+        rule_id: s.rule_id,
+      });
+      changed++;
+    }
+    return changed;
+  }
 
   async addConnection(input: Partial<BankConnection>): Promise<BankConnection> {
     const b = this.requireBusiness();
@@ -546,9 +920,9 @@ export class BooksStore {
   /** How many transactions, rules and files point at a category. */
   categoryUsage(id: string): { transactions: number; rules: number; files: number } {
     return {
-      transactions: this.transactions().filter(
-        (t) => t.category_id === id || t.suggested_category_id === id,
-      ).length,
+      transactions:
+        this.transactions().filter((t) => t.category_id === id || t.suggested_category_id === id)
+          .length + this.splits().filter((l) => l.category_id === id).length,
       rules: this.rules().filter((r) => r.set_category_id === id).length,
       files: this.files().filter((f) => f.category_id === id).length,
     };
@@ -683,5 +1057,35 @@ export class BooksStore {
   accountLabel(id: string): string {
     const a = this.accounts().find((x) => x.id === id);
     return a ? a.name + (a.mask_last4 ? ' ••' + a.mask_last4 : '') : 'Unknown account';
+  }
+
+  // ------------------------------------------------------------ people with access
+
+  /** Owner only: invites an email address to be an assistant. No email is sent. */
+  async invitePerson(email: string): Promise<void> {
+    const b = this.requireBusiness();
+    const user = this.user();
+    if (!user || !this.isOwner()) throw new Error('Only the owner can invite people');
+    const [row] = await this.backend.insert('business_invites', [
+      { business_id: b.id, email, role: 'assistant', invited_by: user.id },
+    ]);
+    this.invites.update((l) => [...l, row]);
+  }
+
+  async cancelInvite(id: string): Promise<void> {
+    await this.backend.remove('business_invites', { id });
+    this.invites.update((l) => l.filter((i) => i.id !== id));
+  }
+
+  /** The owner removes an assistant, or an assistant leaves. Their access ends at once. */
+  async removeMember(id: string): Promise<void> {
+    await this.backend.remove('business_members', { id });
+    this.members.update((l) => l.filter((m) => m.id !== id));
+  }
+
+  /** Joins the business an invitation is for, then opens it. */
+  async acceptInvite(id: string): Promise<void> {
+    await this.backend.acceptInvite(id);
+    await this.reload();
   }
 }
