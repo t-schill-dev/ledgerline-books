@@ -13,8 +13,8 @@ export interface Env {
   /** Plaid keys from the Plaid dashboard (secrets). */
   PLAID_CLIENT_ID?: string;
   PLAID_SECRET?: string;
-  /** sandbox (fake banks) or production (real banks, including the free Trial plan). */
-  PLAID_ENV?: string;
+  /** Plaid's address: the sandbox one for fake banks, the production one for real banks. */
+  PLAID_API_URL?: string;
   /** 32 random bytes, base64. Encrypts bank access tokens before they are stored (secret). */
   BANK_TOKEN_KEY?: string;
   /** Needed by the webhook, which has no signed-in user, and to store encrypted tokens (secret). */
@@ -27,7 +27,7 @@ export interface Env {
   MCP_SIGNING_SECRET?: string;
   /** Address of the Books app (where the owner approves a connection), e.g. https://books.example.com */
   APP_URL?: string;
-  /** Comma separated redirect addresses the connector may use. Defaults to claude.ai's. */
+  /** Comma separated redirect addresses the connector may use. Empty allows none (claude.ai's are https://claude.ai/api/mcp/auth_callback and https://claude.com/api/mcp/auth_callback). */
   MCP_ALLOWED_REDIRECTS?: string;
   MCP_RATE_LIMIT_PER_MINUTE?: string;
   ALLOWED_ORIGINS?: string;

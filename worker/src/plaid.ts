@@ -45,11 +45,10 @@ export interface PlaidApi {
 }
 
 export function plaidApi(env: Env, doFetch: typeof fetch = fetch): PlaidApi {
-  const base =
-    (env.PLAID_ENV ?? 'sandbox') === 'production' ? 'https://production.plaid.com' : 'https://sandbox.plaid.com';
   const call = async <T>(path: string, body: Record<string, unknown>): Promise<T> => {
-    if (!env.PLAID_CLIENT_ID || !env.PLAID_SECRET)
-      throw new HttpError(503, 'not_configured', 'The bank feed needs its Plaid keys set up first.');
+    const base = (env.PLAID_API_URL ?? '').trim().replace(/\/$/, '');
+    if (!env.PLAID_CLIENT_ID || !env.PLAID_SECRET || !base.startsWith('https://'))
+      throw new HttpError(503, 'not_configured', 'The bank feed needs its Plaid address and keys set up first.');
     const res = await doFetch(`${base}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
