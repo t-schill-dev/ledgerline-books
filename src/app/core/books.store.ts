@@ -12,6 +12,7 @@ import {
   CategoryPreference,
   FileRecord,
   MileageLog,
+  PeriodClose,
   TaxParameter,
   FilingStatus,
   ImportBatch,
@@ -21,6 +22,7 @@ import {
 } from './models';
 import { categoryForFolder, folderForCategory, retainUntil, sha256 } from './filing';
 import { clearActive, isIdle, markActive, readLastActive } from './activity';
+import { isLocked } from './periods';
 import { effectiveCategories, isRequiredCategory, sortCategories } from './categories';
 
 /**
@@ -56,6 +58,8 @@ export class BooksStore {
   readonly fileLinks = signal<TransactionFile[]>([]);
   readonly trips = signal<MileageLog[]>([]);
   readonly connections = signal<BankConnection[]>([]);
+  /** Every time the books were closed (and reopened), oldest first. */
+  readonly closes = signal<PeriodClose[]>([]);
   /** Tax figures from the tax_parameters table. */
   readonly taxParameters = signal<TaxParameter[]>([]);
 
@@ -76,6 +80,8 @@ export class BooksStore {
   readonly reviewQueue = computed(() =>
     this.ledger().filter((t) => t.review_status === 'needs_review'),
   );
+  /** Transactions dated on or before this day are locked; null when nothing is closed. */
+  readonly closedThrough = computed(() => this.business()?.books_closed_through ?? null);
   readonly categoryByCode = computed(
     () =>
       new Map(
@@ -141,7 +147,7 @@ export class BooksStore {
 
   /** Loads the tables that belong to one business. Feature areas add their tables here. */
   protected async loadBusinessData(businessId: string): Promise<void> {
-    const [accounts, transactions, rules, files, fileLinks, trips, connections, prefs] =
+    const [accounts, transactions, rules, files, fileLinks, trips, connections, prefs, closes] =
       await Promise.all([
         this.backend.select('accounts', { business_id: businessId }),
         this.backend.select('transactions', { business_id: businessId }),
@@ -151,7 +157,9 @@ export class BooksStore {
         this.backend.select('mileage_logs', { business_id: businessId }),
         this.backend.select('bank_connections', { business_id: businessId }),
         this.backend.select('category_preferences', { business_id: businessId }),
+        this.backend.select('period_closes', { business_id: businessId }),
       ]);
+    this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
     this.trips.set(trips);
     this.connections.set(connections);
@@ -186,6 +194,7 @@ export class BooksStore {
     this.fileLinks.set([]);
     this.trips.set([]);
     this.connections.set([]);
+    this.closes.set([]);
     this.loading = null;
   }
 
@@ -339,6 +348,36 @@ export class BooksStore {
 
   updateImport(id: string, patch: Partial<ImportBatch>): Promise<ImportBatch> {
     return this.backend.update('import_batches', id, patch);
+  }
+
+  // ------------------------------------------------------------ closed periods
+
+  /** True when the transaction is in a month that has been closed. */
+  isLocked(t: Pick<Transaction, 'txn_date'>): boolean {
+    return isLocked(t.txn_date, this.closedThrough());
+  }
+
+  /** Closes the books through a month end, then refreshes the lock date and history. */
+  async closePeriod(through: string): Promise<void> {
+    const b = this.requireBusiness();
+    await this.backend.closePeriod(b.id, through);
+    await this.refreshPeriods(b.id);
+  }
+
+  /** Reopens the latest closed month; the reason is kept with the close record. */
+  async reopenPeriod(reason: string): Promise<void> {
+    const b = this.requireBusiness();
+    await this.backend.reopenPeriod(b.id, reason);
+    await this.refreshPeriods(b.id);
+  }
+
+  private async refreshPeriods(businessId: string): Promise<void> {
+    const [[business], closes] = await Promise.all([
+      this.backend.select('businesses', { id: businessId }),
+      this.backend.select('period_closes', { business_id: businessId }),
+    ]);
+    this.business.set(business);
+    this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
   }
 
   // ------------------------------------------------------------ files

@@ -185,6 +185,22 @@ export class SupabaseBackend implements Backend {
     if (error) throw error;
   }
 
+  async closePeriod(businessId: string, through: string): Promise<void> {
+    const { error } = await this.db.rpc('close_period', {
+      p_business: businessId,
+      p_through: through,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async reopenPeriod(businessId: string, reason: string): Promise<void> {
+    const { error } = await this.db.rpc('reopen_period', {
+      p_business: businessId,
+      p_reason: reason,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async uploadFile(path: string, file: Blob): Promise<void> {
     const { error } = await this.db.storage.from(BUCKET).upload(path, file, { upsert: false });
     if (error) throw error;

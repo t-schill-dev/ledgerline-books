@@ -93,6 +93,8 @@ pg_restore --list ledgerline.dump | head          # look before restoring
 pg_restore --clean --if-exists --no-owner -d "$SUPABASE_DB_URL" ledgerline.dump
 ```
 
+To prove a backup restores, follow `docs/restore-test.md` (Actions → Restore test). A failed or missing backup sends an alert; see the same document for the email setup.
+
 Receipts and statements in Supabase Storage aren't in the database dump. Download them from Files → Download all (.zip).
 
 ## Branches

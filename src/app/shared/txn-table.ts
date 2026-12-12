@@ -2,9 +2,11 @@ import { ChangeDetectionStrategy, Component, inject, input, output } from '@angu
 import { BooksStore } from '../core/books.store';
 import { money, shortDate } from '../core/format';
 import { Transaction } from '../core/models';
+import { Icon } from '../layout/icon';
 
 @Component({
   selector: 'app-txn-table',
+  imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `@if (rows().length) {
       <div class="tbl-wrap">
@@ -26,7 +28,18 @@ import { Transaction } from '../core/models';
                 (click)="opened.emit(t.id)"
                 (keydown.enter)="opened.emit(t.id)"
               >
-                <td class="num">{{ shortDate(t.txn_date) }}</td>
+                <td class="num">
+                  {{ shortDate(t.txn_date) }}
+                  @if (store.isLocked(t)) {
+                    <span
+                      class="lock"
+                      role="img"
+                      aria-label="Locked: this month is closed"
+                      title="This month is closed, so this transaction is locked"
+                      ><app-icon name="lock"
+                    /></span>
+                  }
+                </td>
                 <td class="desc">
                   {{ t.payee_name || t.description_raw }}<small>{{ t.description_raw }}</small>
                 </td>
