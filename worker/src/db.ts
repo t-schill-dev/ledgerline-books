@@ -67,6 +67,16 @@ export class Db {
     return ((await res.json()) as T[])[0] as T;
   }
 
+  /** Inserts one row and throws if the database refuses it (for example a duplicate). */
+  async insertStrict(table: string, row: Record<string, unknown>): Promise<void> {
+    const res = await this.doFetch(this.url(table, ''), {
+      method: 'POST',
+      headers: this.headers({ prefer: 'return=minimal' }),
+      body: JSON.stringify(row),
+    });
+    if (!res.ok) throw new Error(`insert failed ${res.status}`);
+  }
+
   /** Updates rows matching a PostgREST filter, e.g. "id=eq.123". */
   async patch(table: string, filter: string, row: Record<string, unknown>): Promise<void> {
     const res = await this.doFetch(this.url(table, filter), {

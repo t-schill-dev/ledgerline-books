@@ -64,11 +64,11 @@ Order: 1.1, 1.2, 1.3, 1.8 first (safety), then 1.4 to 1.7 (accuracy), then 1.9.
 
 ## Status (Phase 2)
 
-| #                             | Status                                                                                                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 2.1 Claude categorization     | Built, off by default. Needs the owner's key, migration `20261212000008` and a first test on UAT (PR `feature/claude-categorization`).                 |
-| 2.2 Claude document reading   | Built, off by default (`feature/claude-document-reading`, builds on 2.1). Needs the owner's key and `FEATURE_DOCUMENTS`.                               |
-| 2.3 Bank feed (Teller)        | Built, off by default (`feature/bank-feed-teller`, builds on 2.2). Needs a Teller account, certificate, migration `20261212000009` and a sandbox test. |
-| 2.4 claude.ai connector (MCP) | Not started in this branch.                                                                                                                            |
+| #                             | Status                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2.1 Claude categorization     | Built, off by default. Needs the owner's key, migration `20261212000008` and a first test on UAT (PR `feature/claude-categorization`).                                         |
+| 2.2 Claude document reading   | Built, off by default (`feature/claude-document-reading`, builds on 2.1). Needs the owner's key and `FEATURE_DOCUMENTS`.                                                       |
+| 2.3 Bank feed (Teller)        | Built, off by default (`feature/bank-feed-teller`, builds on 2.2). Needs a Teller account, certificate, migration `20261212000009` and a sandbox test.                         |
+| 2.4 claude.ai connector (MCP) | Built, off by default (`feature/mcp-connector`, builds on 2.3). Needs migrations `20261212000010` and `20261212000011`, secrets and a first try with a real claude.ai account. |
 
 See `docs/claude-features.md` for costs, caps and how to switch on.

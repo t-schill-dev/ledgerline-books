@@ -12,9 +12,14 @@ export class MemoryDb {
     bank_connection_secrets: [],
     accounts: [],
     transactions: [],
+    categories: [],
+    mcp_tokens: [],
+    ai_interactions: [],
   };
   log: { method: string; table: string; key: string | null }[] = [];
   private n = 0;
+  /** Clock for created_at on new rows. */
+  now = new Date('2026-12-12T12:00:00Z');
 
   fetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -30,9 +35,15 @@ export class MemoryDb {
       filters.every(([k, v]) => {
         if (v.startsWith('eq.')) return String(r[k]) === v.slice(3);
         if (v.startsWith('neq.')) return String(r[k]) !== v.slice(4);
+        if (v === 'is.null') return r[k] === null || r[k] === undefined;
+        if (v.startsWith('gte.')) return String(r[k] ?? '') >= v.slice(4);
+        if (v.startsWith('lte.')) return String(r[k] ?? '') <= v.slice(4);
+        if (v.startsWith('gt.')) return String(r[k] ?? '') > v.slice(3);
         return true;
       });
     const prefer = headers.get('prefer') ?? '';
+    if (method === 'HEAD')
+      return new Response(null, { headers: { 'content-range': `*/${rows.filter(match).length}` } });
     if (method === 'GET') return new Response(JSON.stringify(rows.filter(match)));
     if (method === 'PATCH') {
       rows.filter(match).forEach((r) => Object.assign(r, JSON.parse(String(init!.body))));
@@ -55,7 +66,9 @@ export class MemoryDb {
           if (prefer.includes('merge-duplicates')) Object.assign(existing, r);
           continue;
         }
-        const row = { ...(table === 'accounts' ? { is_active: true } : {}), id: `00000000-0000-4000-8000-${String(++this.n).padStart(12, '0')}`, ...r };
+        if (table === 'mcp_tokens' && rows.some((e) => e['token_hash'] === r['token_hash'] || e['code_hash'] === r['code_hash']))
+          return new Response(null, { status: 409 });
+        const row = { created_at: this.now.toISOString(), ...(table === 'accounts' ? { is_active: true } : {}), id: `00000000-0000-4000-8000-${String(++this.n).padStart(12, '0')}`, ...r };
         rows.push(row);
         added.push(row);
       }
@@ -103,6 +116,7 @@ export function fakeTeller(opts: {
 }
 
 export function bankApp(env: Env, db: MemoryDb, teller: TellerApi, now: Date) {
+  db.now = now;
   const handle = createHandler(() => ({
     verify: async (t) => {
       if (t !== 'good-token') throw new Error('bad');

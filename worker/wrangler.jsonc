@@ -14,6 +14,10 @@
     "FEATURE_CATEGORIZE": "false",
     "FEATURE_DOCUMENTS": "false",
     "FEATURE_BANK_FEED": "false",
+    "FEATURE_MCP": "false",
+    // Where the Books app lives; the connector sends the owner there to approve a connection.
+    "APP_URL": "",
+    "MCP_RATE_LIMIT_PER_MINUTE": "60",
     "TELLER_ENVIRONMENT": "sandbox",
     // Browser origins allowed to call the worker, comma separated. Empty = no browser may call it.
     "ALLOWED_ORIGINS": "",
@@ -27,4 +31,5 @@
   // Secrets are not stored here. Set them with `npx wrangler secret put <NAME>`:
   //   ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
   // Bank feed only: SUPABASE_SERVICE_ROLE_KEY, TELLER_WEBHOOK_SECRET, TELLER_TOKEN_KEY
+  // claude.ai connector only: SUPABASE_SERVICE_ROLE_KEY, MCP_SIGNING_SECRET
 }

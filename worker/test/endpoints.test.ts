@@ -15,7 +15,7 @@ describe('usage and housekeeping', () => {
     const data = baseData();
     data.ai_interactions = [{ model: 'claude-sonnet-5-5', input_tokens: 500_000, output_tokens: 0 }];
     const res = await appFor(ENV_ON, fakeSupabase(data), claude.client)(`/v1/usage?business_id=${BIZ}`);
-    expect(await res.json()).toEqual({ available: true, categorize: true, documents: false, bank_feed: false, spent_cents: 100, cap_cents: 500 });
+    expect(await res.json()).toEqual({ available: true, categorize: true, documents: false, bank_feed: false, mcp: false, spent_cents: 100, cap_cents: 500 });
     expect(claude.calls).toHaveLength(0);
   });
 

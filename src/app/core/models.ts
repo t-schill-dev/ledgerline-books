@@ -109,6 +109,8 @@ export interface Transaction {
   category_id: Id | null;
   business_use_pct: number;
   memo: string | null;
+  /** Pending until the owner approves (connector rows); posted until a reconciliation clears it. */
+  status: 'pending' | 'posted' | 'reconciled';
   review_status: ReviewStatus;
   source: 'bank_feed' | 'upload' | 'manual' | 'mcp';
   external_id: string | null;
@@ -120,8 +122,6 @@ export interface Transaction {
   ai_category_id: Id | null;
   ai_confidence: number | null;
   rule_id: Id | null;
-  /** Posted until a reconciliation clears it. */
-  status?: 'pending' | 'posted' | 'reconciled';
   reconciliation_id?: Id | null;
   /** True when the amount is divided across lines in transaction_splits. */
   is_split: boolean;
@@ -229,6 +229,18 @@ export interface AiSettings {
   ai_enabled: boolean;
   monthly_cap_cents: number;
   updated_at: string;
+}
+
+/** A claude.ai connection the owner approved. The token itself is never shown or stored. */
+export interface McpToken {
+  id: Id;
+  business_id: Id;
+  scope: 'read' | 'read_write';
+  client_name: string | null;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
 }
 
 /** One run of the database backup job (written by the job, read-only in the app). */
@@ -346,6 +358,7 @@ export interface Tables {
   mileage_logs: MileageLog;
   backups: Backup;
   ai_settings: AiSettings;
+  mcp_tokens: McpToken;
   client_errors: ClientError;
   period_closes: PeriodClose;
   tax_parameters: TaxParameter;

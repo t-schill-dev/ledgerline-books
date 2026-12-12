@@ -141,6 +141,15 @@ export class AiClient {
     });
   }
 
+  approveConnector(body: {
+    request: string;
+    business_id: string;
+    scope: 'read' | 'read_write';
+    deny: boolean;
+  }): Promise<{ redirect: string }> {
+    return this.call('/oauth/approve', { method: 'POST', body: JSON.stringify(body) });
+  }
+
   categorize(businessId: string, transactionIds: string[]): Promise<CategorizeReply> {
     return this.call('/v1/categorize', {
       method: 'POST',
