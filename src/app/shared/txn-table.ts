@@ -26,7 +26,12 @@ import { Transaction } from '../core/models';
                 (click)="opened.emit(t.id)"
                 (keydown.enter)="opened.emit(t.id)"
               >
-                <td class="num">{{ shortDate(t.txn_date) }}</td>
+                <td class="num">
+                  {{ shortDate(t.txn_date) }}
+                  @if (t.status === 'reconciled') {
+                    <span class="pill ok" title="Matched to a bank statement">Reconciled</span>
+                  }
+                </td>
                 <td class="desc">
                   {{ t.payee_name || t.description_raw }}<small>{{ t.description_raw }}</small>
                 </td>

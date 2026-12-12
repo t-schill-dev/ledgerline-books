@@ -29,6 +29,19 @@ export interface Backend {
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<Tables[T]>;
   remove<T extends TableName>(table: T, match: Partial<Tables[T]>): Promise<void>;
 
+  /**
+   * Marks the ticked transactions reconciled and stores the record. Refuses unless the
+   * statement balance matches to the cent.
+   */
+  reconcileAccount(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void>;
+  /** Undoes the latest reconciliation of an account. */
+  undoReconciliation(reconciliationId: string): Promise<void>;
+
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */
   fileUrl(path: string, downloadName?: string): Promise<string>;

@@ -102,6 +102,28 @@ export class SupabaseBackend implements Backend {
     if (error) throw error;
   }
 
+  async reconcileAccount(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    const { error } = await this.db.rpc('reconcile_account', {
+      p_account: accountId,
+      p_statement_date: statementDate,
+      p_ending_balance: endingBalance,
+      p_txn_ids: transactionIds,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async undoReconciliation(reconciliationId: string): Promise<void> {
+    const { error } = await this.db.rpc('undo_reconciliation', {
+      p_reconciliation: reconciliationId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async uploadFile(path: string, file: Blob): Promise<void> {
     const { error } = await this.db.storage.from(BUCKET).upload(path, file, { upsert: false });
     if (error) throw error;
@@ -128,6 +150,7 @@ export class SupabaseBackend implements Backend {
 /** PostgREST returns numeric columns as strings; the app works with numbers. */
 const NUMERIC = new Set([
   'amount',
+  'statement_ending_balance',
   'opening_balance',
   'business_use_pct',
   'deductible_pct',

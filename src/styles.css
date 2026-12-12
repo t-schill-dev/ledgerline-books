@@ -190,3 +190,4 @@ a.nav-btn{text-decoration:none}
 .field input:invalid:not(:placeholder-shown){border-color:var(--expense)}
 /* Routed pages render inside their host element; give it the page rhythm. */
 .wrap > :not(router-outlet){display:grid;gap:18px;align-content:start;min-width:0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

@@ -106,8 +106,24 @@ export interface Transaction {
   suggestion_source: SuggestionSource | null;
   ai_reason: string | null;
   rule_id: Id | null;
+  /** Posted until a reconciliation clears it. */
+  status?: 'pending' | 'posted' | 'reconciled';
+  reconciliation_id?: Id | null;
   deleted_at: string | null;
   created_at: string;
+}
+
+/** One statement matched against an account. Only the latest can be undone. */
+export interface Reconciliation {
+  id: Id;
+  business_id: Id;
+  account_id: Id;
+  statement_date: string;
+  statement_ending_balance: number;
+  cleared_count: number;
+  created_by: Id | null;
+  created_at: string;
+  undone_at: string | null;
 }
 
 export interface CategorizationRule {
@@ -233,6 +249,7 @@ export interface Tables {
   categories: Category;
   category_preferences: CategoryPreference;
   transactions: Transaction;
+  reconciliations: Reconciliation;
   categorization_rules: CategorizationRule;
   files: FileRecord;
   transaction_files: TransactionFile;
