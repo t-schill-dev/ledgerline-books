@@ -1,6 +1,14 @@
 import { APP_CONFIG } from './app-config';
 import { normalize } from './categorize';
-import { Category, FileRecord, FilingStatus, TaxParameter, Transaction } from './models';
+import {
+  Category,
+  FileRecord,
+  FilingStatus,
+  TaxParameter,
+  Transaction,
+  TransactionSplit,
+} from './models';
+import { postings } from './splits';
 
 /**
  * Year-to-date totals, Schedule C lines and a federal tax estimate for a
@@ -134,12 +142,16 @@ export function deductibleAmount(
   return (-t.amount * c.deductible_pct * t.business_use_pct) / 10000;
 }
 
-/** Totals for reviewed, categorized transactions dated in `year` (up to `through`, if given). */
+/**
+ * Totals for reviewed, categorized transactions dated in `year` (up to `through`, if given).
+ * A split transaction counts as its lines, each with its own category and business use.
+ */
 export function yearTotals(
   ledger: Transaction[],
   categories: Category[],
   year: number,
   through?: string,
+  splits: readonly TransactionSplit[] = [],
 ): YearTotals {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const out: YearTotals = {
@@ -154,13 +166,15 @@ export function yearTotals(
     pending: 0,
   };
   const cats = new Map<string, { category: Category; amount: number; deductible: number }>();
-  for (const t of ledger) {
+  for (const p of postings(ledger, splits)) {
+    const t = { ...p.txn, amount: p.amount, business_use_pct: p.business_use_pct };
     if (!t.txn_date.startsWith(String(year)) || (through && t.txn_date > through)) continue;
     if (t.review_status !== 'reviewed') {
+      // A waiting transaction has no lines, so it is counted once.
       out.pending++;
       continue;
     }
-    const c = byId.get(t.category_id ?? '');
+    const c = byId.get(p.category_id ?? '');
     if (!c) continue;
     const m = Number(t.txn_date.slice(5, 7)) - 1;
     if (c.code === 'estimated_tax') out.estimatedPaid += -t.amount;
@@ -346,6 +360,7 @@ export function scheduleC(
   ledger: Transaction[],
   categories: Category[],
   year: number,
+  splits: readonly TransactionSplit[] = [],
 ): { lines: ScheduleCLine[]; totalExpenses: number; grossIncome: number; netProfit: number } {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const lines = new Map<string, { names: Set<string>; amount: number }>();
@@ -355,9 +370,10 @@ export function scheduleC(
     row.amount += amount;
     lines.set(line, row);
   };
-  for (const t of ledger) {
+  for (const p of postings(ledger, splits)) {
+    const t = { ...p.txn, amount: p.amount, business_use_pct: p.business_use_pct };
     if (!t.txn_date.startsWith(String(year)) || t.review_status !== 'reviewed') continue;
-    const c = byId.get(t.category_id ?? '');
+    const c = byId.get(p.category_id ?? '');
     if (!c || !c.schedule_c_line || !/^\d+[a-z]?$/.test(c.schedule_c_line)) continue;
     if (c.kind === 'income')
       add(c.schedule_c_line, c.name, c.code === 'refunds' ? -t.amount : t.amount);
@@ -398,13 +414,15 @@ export function vendors1099(
   files: FileRecord[],
   year: number,
   threshold: number,
+  splits: readonly TransactionSplit[] = [],
 ): Vendor1099[] {
   const codes = new Set<string>(APP_CONFIG.nec1099CategoryCodes);
   const ids = new Set(categories.filter((c) => c.code && codes.has(c.code)).map((c) => c.id));
   const paid = new Map<string, { name: string; amount: number }>();
-  for (const t of ledger) {
+  for (const p of postings(ledger, splits)) {
+    const t = { ...p.txn, amount: p.amount };
     if (!t.txn_date.startsWith(String(year)) || t.review_status !== 'reviewed') continue;
-    if (!ids.has(t.category_id ?? '') || t.amount >= 0) continue;
+    if (!ids.has(p.category_id ?? '') || t.amount >= 0) continue;
     const name = t.payee_name || t.description_raw || 'Unknown';
     const key = normalize(name);
     const row = paid.get(key) ?? { name, amount: 0 };

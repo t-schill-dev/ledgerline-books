@@ -59,6 +59,33 @@ describe('LocalBackend', () => {
     await db.insert('transactions', [row]);
     await expect(db.insert('transactions', [row])).rejects.toThrow(/Duplicate/);
   });
+  describe('splits', () => {
+    it('saves lines that add up, marks the transaction and removes them again', async () => {
+      const [b] = await db.insert('businesses', [{ owner_id: 'u1', legal_name: 'TRTS LLC' }]);
+      const [t] = await db.insert('transactions', [
+        { business_id: b.id, account_id: 'a', txn_date: '2026-06-10', amount: -100.1 },
+      ]);
+      const line = (amount: number) => ({
+        category_id: 'c',
+        amount,
+        business_use_pct: 100,
+        memo: null,
+      });
+      await expect(db.setSplits(t.id, [line(-60.05), line(-40.04)])).rejects.toThrow(/add up/);
+      await expect(db.setSplits(t.id, [line(-100.1)])).rejects.toThrow(/at least two/);
+      expect(await db.select('transaction_splits')).toEqual([]);
+      await db.setSplits(t.id, [line(-60.05), line(-40.05)]);
+      const [saved] = await db.select('transactions');
+      expect(saved.is_split).toBe(true);
+      expect(saved.review_status).toBe('reviewed');
+      expect(await db.select('transaction_splits', { transaction_id: t.id })).toHaveLength(2);
+      await db.setSplits(t.id, [line(-50.05), line(-30), line(-20.05)]);
+      expect(await db.select('transaction_splits')).toHaveLength(3);
+      await db.setSplits(t.id, []);
+      expect((await db.select('transactions'))[0].is_split).toBe(false);
+      expect(await db.select('transaction_splits')).toEqual([]);
+    });
+  });
   describe('closing the books', () => {
     const txn = (
       business_id: string,

@@ -13,13 +13,14 @@ import { extensionOf, fileNameFor, folderForCategory } from '../core/filing';
 import { BooksStore } from '../core/books.store';
 import { longDate, money } from '../core/format';
 import { CategorySelect } from './category-select';
+import { SplitsEditor } from './splits-editor';
 import { RuleDialog } from './rule-dialog';
 import { Toast } from './toast.service';
 
 /** Side panel with one transaction's details; changes save as you make them. */
 @Component({
   selector: 'app-txn-drawer',
-  imports: [FormsModule, RouterLink, CategorySelect, RuleDialog],
+  imports: [FormsModule, RouterLink, CategorySelect, RuleDialog, SplitsEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'closeIfTop()' },
   template: `@if (txn(); as t) {
@@ -59,28 +60,68 @@ import { Toast } from './toast.service';
         </div>
       }
       <fieldset class="plain" [disabled]="locked()">
-        <div class="field">
-          <label for="dCat">Category</label>
-          <app-category-select
-            selectId="dCat"
-            [preferKind]="t.amount > 0 ? 'income' : 'expense'"
-            [value]="currentCategory()"
-            (valueChange)="setCategory($event)"
-          />
-        </div>
-        @if (t.amount < 0) {
+        @if (splitting()) {
+          <app-splits-editor [txn]="t" (closed)="splitting.set(false)" />
+        } @else if (t.is_split) {
           <div class="field">
-            <label for="dUse">Business use</label>
-            <select
-              id="dUse"
-              [ngModel]="t.business_use_pct"
-              (ngModelChange)="save({ business_use_pct: +$event })"
+            <span class="lbl-sm">Split across {{ lines().length }} categories</span>
+            @for (l of lines(); track l.id) {
+              <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+                <span
+                  >{{ store.categoryName(l.category_id) }}
+                  @if (l.business_use_pct < 100) {
+                    <span class="pill neutral" style="margin-left:6px"
+                      >{{ l.business_use_pct }}% business</span
+                    >
+                  }
+                  @if (l.memo) {
+                    <small class="sub" style="display:block">{{ l.memo }}</small>
+                  }
+                </span>
+                <span class="num">{{ money(l.amount, true) }}</span>
+              </div>
+            }
+            <button
+              class="btn sm"
+              type="button"
+              style="justify-self:start"
+              (click)="splitting.set(true)"
             >
-              @for (u of [100, 75, 50, 25]; track u) {
-                <option [ngValue]="u">{{ u }}%</option>
-              }
-            </select>
+              Edit split
+            </button>
           </div>
+        } @else {
+          <div class="field">
+            <label for="dCat">Category</label>
+            <app-category-select
+              selectId="dCat"
+              [preferKind]="t.amount > 0 ? 'income' : 'expense'"
+              [value]="currentCategory()"
+              (valueChange)="setCategory($event)"
+            />
+          </div>
+          @if (t.amount < 0) {
+            <div class="field">
+              <label for="dUse">Business use</label>
+              <select
+                id="dUse"
+                [ngModel]="t.business_use_pct"
+                (ngModelChange)="save({ business_use_pct: +$event })"
+              >
+                @for (u of [100, 75, 50, 25]; track u) {
+                  <option [ngValue]="u">{{ u }}%</option>
+                }
+              </select>
+            </div>
+          }
+          <button
+            class="btn sm"
+            type="button"
+            style="justify-self:start"
+            (click)="splitting.set(true)"
+          >
+            Split across categories
+          </button>
         }
         <div class="field">
           <label for="dMemo">Memo</label>
@@ -152,6 +193,8 @@ export class TxnDrawer {
   protected readonly money = money;
   protected readonly longDate = longDate;
   protected readonly ruleOpen = signal(false);
+  protected readonly splitting = signal(false);
+  protected readonly lines = computed(() => this.store.splitsFor(this.txnId()));
 
   protected readonly txn = computed(() =>
     this.store.transactions().find((t) => t.id === this.txnId()),
