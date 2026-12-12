@@ -124,6 +124,59 @@ do $$ begin
 end $$;
 select 'Category tests passed' as result;
 
+-- client error log: own business only, owner reads, no edits
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into public.client_errors (business_id, source, message, fingerprint)
+  values ('aaaaaaaa-0000-0000-0000-000000000001', 'window_error', 'x is not a function', 'f1');
+do $$ begin
+  assert (select count(*) from public.client_errors) = 1, 'owner reads own errors';
+  assert (select user_id from public.client_errors) = '11111111-1111-1111-1111-111111111111', 'user id defaults to the caller';
+  begin
+    insert into public.client_errors (business_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000002', 'angular', 'other business', 'f2');
+    raise exception 'error logged for another business';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.client_errors (business_id, user_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'angular', 'as someone else', 'f3');
+    raise exception 'error logged as another user';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.client_errors (business_id, source, message, fingerprint)
+      values ('aaaaaaaa-0000-0000-0000-000000000001', 'angular', repeat('x', 501), 'f4');
+    raise exception 'oversized message accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.client_errors set message = 'edited';
+    raise exception 'app edited an error row';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.client_errors;
+    raise exception 'app deleted an error row';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin
+  assert (select count(*) from public.client_errors) = 0, 'other business cannot read errors';
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  begin
+    perform count(*) from public.client_errors;
+    raise exception 'anon can read errors';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+select 'Client error tests passed' as result;
+
 -- Tax figures: corrected 2026 values are present and signed-in users cannot change them.
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';

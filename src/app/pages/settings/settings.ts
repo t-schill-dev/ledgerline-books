@@ -25,6 +25,7 @@ import { RuleDialog } from '../../shared/rule-dialog';
 import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
 import { PasswordPanel } from './password-panel';
+import { RecentErrorsPanel } from './recent-errors-panel';
 import { TwoFactorPanel } from './two-factor-panel';
 import { Toast } from '../../shared/toast.service';
 
@@ -48,6 +49,7 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
     PasswordPanel,
     TwoFactorPanel,
     CloseBooksPanel,
+    RecentErrorsPanel,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.html',
