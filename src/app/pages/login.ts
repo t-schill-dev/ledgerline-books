@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { PasswordInput } from '../shared/password-input';
 import { ActivatedRoute, Router } from '@angular/router';
 import { markActive } from '../core/activity';
 import { APP_CONFIG } from '../core/app-config';
@@ -31,7 +32,7 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule],
+  imports: [FormsModule, PasswordInput],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .guest {
@@ -98,14 +99,13 @@ const TEXT: Record<Mode, { sub: string; submit: string }> = {
     @if (mode() !== 'reset' && mode() !== 'code') {
       <div class="field">
         <label for="pw">Password</label>
-        <input
-          id="pw"
+        <app-password-input
+          inputId="pw"
           name="pw"
-          type="password"
-          [attr.minlength]="minLength"
-          required
-          [attr.autocomplete]="mode() === 'in' ? 'current-password' : 'new-password'"
-          [(ngModel)]="password"
+          [minLength]="minLength"
+          [required]="true"
+          [autocomplete]="mode() === 'in' ? 'current-password' : 'new-password'"
+          [(value)]="password"
         />
       </div>
     }

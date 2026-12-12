@@ -1051,3 +1051,34 @@ fieldset.plain {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.pw-wrap {
+  position: relative;
+}
+.pw-wrap input {
+  width: 100%;
+  padding-right: 44px;
+}
+.pw-eye {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #5b6470);
+  cursor: pointer;
+}
+.pw-eye:hover {
+  color: var(--ink, #111);
+}
+.pw-eye:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}

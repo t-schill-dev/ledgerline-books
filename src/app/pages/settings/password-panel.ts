@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { PasswordInput } from '../../shared/password-input';
 import { APP_CONFIG } from '../../core/app-config';
 import { BooksStore } from '../../core/books.store';
 import { newPasswordProblem } from '../../core/password';
@@ -8,7 +9,7 @@ import { Toast } from '../../shared/toast.service';
 /** Settings → Sign-in: change the password of the signed-in owner. */
 @Component({
   selector: 'app-password-panel',
-  imports: [FormsModule],
+  imports: [FormsModule, PasswordInput],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: 'display:block' },
   template: `<div class="panel-h">
@@ -24,32 +25,29 @@ import { Toast } from '../../shared/toast.service';
       <form class="grid" style="gap:12px;max-width:420px" (ngSubmit)="save()">
         <div class="field">
           <label for="pwCur">Current password</label>
-          <input
-            id="pwCur"
+          <app-password-input
+            inputId="pwCur"
             name="current"
-            type="password"
             autocomplete="current-password"
-            [(ngModel)]="current"
+            [(value)]="current"
           />
         </div>
         <div class="field">
           <label for="pwNew">New password</label>
-          <input
-            id="pwNew"
+          <app-password-input
+            inputId="pwNew"
             name="next"
-            type="password"
             autocomplete="new-password"
-            [(ngModel)]="next"
+            [(value)]="next"
           />
         </div>
         <div class="field">
           <label for="pwConfirm">New password again</label>
-          <input
-            id="pwConfirm"
+          <app-password-input
+            inputId="pwConfirm"
             name="confirm"
-            type="password"
             autocomplete="new-password"
-            [(ngModel)]="confirm"
+            [(value)]="confirm"
           />
         </div>
         <p class="sub" style="margin:0;font-size:12px">
