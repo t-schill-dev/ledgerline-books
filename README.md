@@ -11,6 +11,16 @@ Since 25 November 2026 Ledgerline is the **Books** part of the business hub, but
 - A second user: the assistant, with full access and their own login, so a members list with owner and assistant roles replaces the single-owner access rules.
 - The hub's client ID on customer payees, so income can be matched to a client.
 
+## Two-step sign-in
+
+Settings → Two-step sign-in adds an authenticator app (any TOTP app) using Supabase Auth MFA. Once it is on, the password alone opens nothing: the app asks for the 6-digit code on the sign-in page, and the database refuses every read and write from a session that has not passed the code check (restrictive policies from `20261212000002_recovery_codes.sql`). Demo mode shows an explanation instead, because it has no login.
+
+Setup shows a QR picture and the key to type by hand. Both come straight from Supabase's enroll response; nothing is sent to a third-party QR service. Turning it on also makes 8 recovery codes. Only salted hashes are stored.
+
+**Lost phone, you have a recovery code.** On the sign-in page choose "I lost my authenticator app" and enter a code. Supabase cannot start a code-verified session without the authenticator, so a right code *turns the authenticator off* for that login (and deletes the other codes). You are then in with your password and Settings asks you to set it up again. Each code works once. Whoever holds your password and a recovery code can get in, so keep the codes in a password manager.
+
+**Lost phone, no recovery code (owner steps in the Supabase dashboard).** Open Authentication → Users, pick the user, and remove their MFA factor ("Remove MFA factors" in the user's menu on current dashboards; the wording can change). If your dashboard has no such button, run `delete from auth.mfa_factors where user_id = '<the user id>';` in the SQL editor. The user then signs in with the password only and sets 2FA up again. Sessions already signed in on other devices keep working until they expire, so change the password too if the phone was stolen.
+
 ## Stack
 
 | Layer | Tool |

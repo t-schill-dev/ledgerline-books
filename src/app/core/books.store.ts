@@ -1,5 +1,5 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { AuthUser, BACKEND } from './backend';
+import { AuthUser, BACKEND, MfaState } from './backend';
 import { suggest } from './categorize';
 import { cents } from './format';
 import { isGuest } from './guest';
@@ -32,6 +32,10 @@ export class BooksStore {
   readonly backend = inject(BACKEND);
 
   readonly user = signal<AuthUser | null>(null);
+  /** Two-factor state; needsCode means the sign-in is not finished until the code is entered. */
+  readonly mfa = signal<MfaState>({ enrolled: false, needsCode: false, factorId: null });
+  /** Set when a recovery code just turned the authenticator off, so Settings can say so. */
+  readonly mfaTurnedOffByRecovery = signal(false);
   readonly loaded = signal(false);
   readonly error = signal<string | null>(null);
 
@@ -110,6 +114,11 @@ export class BooksStore {
       this.user.set(user);
       if (!user) return;
       if (!this.isDemo) markActive();
+      // With an authenticator set up, the password alone opens nothing (the database
+      // agrees); stop here until the code has been entered.
+      const mfa = await this.backend.mfaState();
+      this.mfa.set(mfa);
+      if (mfa.needsCode) return;
       const [profiles, businesses, categories, taxParameters] = await Promise.all([
         this.backend.select('profiles', { id: user.id }),
         this.backend.select('businesses', { owner_id: user.id }),
@@ -165,6 +174,7 @@ export class BooksStore {
     await this.backend.signOut();
     clearActive();
     this.user.set(null);
+    this.mfa.set({ enrolled: false, needsCode: false, factorId: null });
     this.profile.set(null);
     this.business.set(null);
     this.categoryRows.set([]);

@@ -1,4 +1,4 @@
-import { AuthUser, Backend } from './backend';
+import { AuthUser, Backend, MfaEnrollment, MfaState } from './backend';
 import { TableName, Tables } from './models';
 import taxParameters from '../data/tax-parameters.generated.json';
 import systemCategories from '../data/categories.generated.json';
@@ -82,6 +82,8 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
   category_preferences: () => ({ name: null, default_business_use_pct: null }),
 };
 
+const NO_MFA = 'Demo mode has no login, so there is no two-factor sign-in';
+
 type Row = Record<string, unknown>;
 
 /** Demo backend: tables in localStorage, file contents in IndexedDB. */
@@ -108,6 +110,35 @@ export class LocalBackend implements Backend {
   }
   async setNewPassword(): Promise<void> {
     throw new Error('Demo mode has no password');
+  }
+
+  // Two-factor sign-in needs a real login, so demo mode only reports "not set up".
+  async mfaState(): Promise<MfaState> {
+    return { enrolled: false, needsCode: false, factorId: null };
+  }
+  async mfaEnroll(): Promise<MfaEnrollment> {
+    throw new Error(NO_MFA);
+  }
+  async mfaConfirmEnroll(): Promise<void> {
+    throw new Error(NO_MFA);
+  }
+  async mfaVerify(): Promise<void> {
+    throw new Error(NO_MFA);
+  }
+  async mfaDisable(): Promise<void> {
+    throw new Error(NO_MFA);
+  }
+  async mfaCancelEnroll(): Promise<void> {
+    throw new Error(NO_MFA);
+  }
+  async newRecoveryCodes(): Promise<string[]> {
+    throw new Error(NO_MFA);
+  }
+  async recoveryCodesLeft(): Promise<number> {
+    return 0;
+  }
+  async useRecoveryCode(): Promise<boolean> {
+    throw new Error(NO_MFA);
   }
 
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {
