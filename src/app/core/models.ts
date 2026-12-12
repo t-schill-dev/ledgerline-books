@@ -26,6 +26,17 @@ export interface Business {
   created_at: string;
 }
 
+/** One time the books were closed through a month end; reopening fills the last two fields. */
+export interface PeriodClose {
+  id: Id;
+  business_id: Id;
+  period_end: string;
+  closed_by: Id | null;
+  closed_at: string;
+  reopened_at: string | null;
+  reopen_reason: string | null;
+}
+
 export type AccountType =
   | 'checking'
   | 'savings'
@@ -109,8 +120,36 @@ export interface Transaction {
   ai_category_id: Id | null;
   ai_confidence: number | null;
   rule_id: Id | null;
+  /** Posted until a reconciliation clears it. */
+  status?: 'pending' | 'posted' | 'reconciled';
+  reconciliation_id?: Id | null;
+  /** True when the amount is divided across lines in transaction_splits. */
+  is_split: boolean;
   deleted_at: string | null;
   created_at: string;
+}
+
+/** One statement matched against an account. Only the latest can be undone. */
+export interface Reconciliation {
+  id: Id;
+  business_id: Id;
+  account_id: Id;
+  statement_date: string;
+  statement_ending_balance: number;
+  cleared_count: number;
+  created_by: Id | null;
+  created_at: string;
+  undone_at: string | null;
+}
+
+/** One line of a split transaction. Lines add up to the transaction's amount, to the cent. */
+export interface TransactionSplit {
+  id: Id;
+  transaction_id: Id;
+  category_id: Id;
+  amount: number;
+  business_use_pct: number;
+  memo: string | null;
 }
 
 export interface CategorizationRule {
@@ -205,6 +244,20 @@ export interface Backup {
   restore_tested_at: string | null;
 }
 
+/** An error the app reported from the browser (no personal data; see error-report.ts). */
+export interface ClientError {
+  id: Id;
+  business_id: Id;
+  user_id: Id;
+  source: 'window_error' | 'unhandled_rejection' | 'angular';
+  message: string;
+  stack: string | null;
+  route: string | null;
+  user_agent: string | null;
+  fingerprint: string;
+  created_at: string;
+}
+
 export interface EstimatedPayment {
   id: Id;
   business_id: Id;
@@ -237,14 +290,52 @@ export interface TaxParameter {
   value_text: string | null;
 }
 
+export type MemberRole = 'owner' | 'assistant';
+
+/** Someone with access to a business: the owner, or an assistant with their own login. */
+export interface BusinessMember {
+  id: Id;
+  business_id: Id;
+  user_id: Id;
+  role: MemberRole;
+  email: string | null;
+  invited_by: Id | null;
+  created_at: string;
+}
+
+/** An invitation waiting for the person to sign in with this email and accept. */
+export interface BusinessInvite {
+  id: Id;
+  business_id: Id;
+  email: string;
+  role: 'assistant';
+  invited_by: Id | null;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+}
+
+/** An invitation as the invited person sees it. */
+export interface PendingInvite {
+  id: Id;
+  business_name: string;
+  role: string;
+  invited_at: string;
+  expires_at: string;
+}
+
 /** Tables the app reads and writes through a backend. */
 export interface Tables {
   profiles: Profile;
   businesses: Business;
+  business_members: BusinessMember;
+  business_invites: BusinessInvite;
   accounts: Account;
   categories: Category;
   category_preferences: CategoryPreference;
   transactions: Transaction;
+  reconciliations: Reconciliation;
+  transaction_splits: TransactionSplit;
   categorization_rules: CategorizationRule;
   files: FileRecord;
   transaction_files: TransactionFile;
@@ -254,6 +345,8 @@ export interface Tables {
   mileage_logs: MileageLog;
   backups: Backup;
   ai_settings: AiSettings;
+  client_errors: ClientError;
+  period_closes: PeriodClose;
   tax_parameters: TaxParameter;
 }
 export type TableName = keyof Tables;

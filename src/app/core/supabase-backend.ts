@@ -1,7 +1,8 @@
 import { APP_CONFIG } from './app-config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AuthUser, Backend } from './backend';
-import { TableName, Tables } from './models';
+import { AuthUser, Backend, MfaEnrollment, MfaState } from './backend';
+import { PendingInvite, TableName, Tables } from './models';
+import { SplitLine } from './splits';
 
 const BUCKET = 'files';
 const PAGE = 1000;
@@ -11,8 +12,8 @@ export class SupabaseBackend implements Backend {
   readonly mode = 'supabase' as const;
   private readonly db: SupabaseClient;
 
-  constructor(url: string, anonKey: string) {
-    this.db = createClient(url, anonKey);
+  constructor(url: string, anonKey: string, client?: SupabaseClient) {
+    this.db = client ?? createClient(url, anonKey);
   }
 
   async currentUser(): Promise<AuthUser | null> {
@@ -62,6 +63,101 @@ export class SupabaseBackend implements Backend {
     if (error) throw error;
   }
 
+  async pendingInvites(): Promise<PendingInvite[]> {
+    const { data, error } = await this.db.rpc('my_pending_invites');
+    if (error) throw error;
+    return (data ?? []) as PendingInvite[];
+  }
+
+  async acceptInvite(inviteId: string): Promise<string> {
+    const { data, error } = await this.db.rpc('accept_invite', { invite_id: inviteId });
+    if (error) throw error;
+    return data as string;
+  }
+
+  // ------------------------------------------------------------ two-factor sign-in
+
+  async mfaState(): Promise<MfaState> {
+    const none = { enrolled: false, needsCode: false, factorId: null };
+    const { data: session } = await this.db.auth.getSession();
+    if (!session.session) return none;
+    const level = await this.db.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (level.error) throw level.error;
+    const factors = await this.db.auth.mfa.listFactors();
+    if (factors.error) throw factors.error;
+    const factor = factors.data.totp[0] ?? null; // totp lists verified factors only
+    return {
+      enrolled: !!factor,
+      needsCode: !!factor && level.data.currentLevel !== 'aal2',
+      factorId: factor?.id ?? null,
+    };
+  }
+
+  async mfaEnroll(): Promise<MfaEnrollment> {
+    // A setup that was started and never finished would block a new one.
+    const existing = await this.db.auth.mfa.listFactors();
+    if (existing.error) throw existing.error;
+    for (const f of existing.data.all)
+      if (f.factor_type === 'totp' && f.status === 'unverified')
+        await this.db.auth.mfa.unenroll({ factorId: f.id });
+    const { data, error } = await this.db.auth.mfa.enroll({
+      factorType: 'totp',
+      issuer: 'Ledgerline Books',
+      friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}`,
+    });
+    if (error) throw error;
+    return {
+      factorId: data.id,
+      secret: data.totp.secret,
+      uri: data.totp.uri,
+      qrImage: data.totp.qr_code,
+    };
+  }
+
+  async mfaConfirmEnroll(factorId: string, code: string): Promise<void> {
+    const { error } = await this.db.auth.mfa.challengeAndVerify({ factorId, code });
+    if (error) throw error;
+  }
+
+  async mfaVerify(code: string): Promise<void> {
+    const state = await this.mfaState();
+    if (!state.factorId) throw new Error('No authenticator is set up for this login');
+    await this.mfaConfirmEnroll(state.factorId, code);
+  }
+
+  async mfaDisable(factorId: string): Promise<void> {
+    const { error } = await this.db.auth.mfa.unenroll({ factorId });
+    if (error) throw error;
+    const cleared = await this.db.rpc('clear_recovery_codes');
+    if (cleared.error) throw cleared.error;
+    await this.db.auth.refreshSession();
+  }
+
+  async mfaCancelEnroll(factorId: string): Promise<void> {
+    await this.db.auth.mfa.unenroll({ factorId });
+  }
+
+  async newRecoveryCodes(): Promise<string[]> {
+    const { data, error } = await this.db.rpc('generate_recovery_codes');
+    if (error) throw error;
+    return data as string[];
+  }
+
+  async recoveryCodesLeft(): Promise<number> {
+    const { data, error } = await this.db.rpc('recovery_codes_left');
+    if (error) throw error;
+    return Number(data);
+  }
+
+  async useRecoveryCode(code: string): Promise<boolean> {
+    const { data, error } = await this.db.rpc('use_recovery_code', { code });
+    if (error) throw error;
+    if (data !== true) return false;
+    // The login no longer has an authenticator; refresh so this session knows it.
+    await this.db.auth.refreshSession();
+    return true;
+  }
+
   async select<T extends TableName>(table: T, match?: Partial<Tables[T]>): Promise<Tables[T][]> {
     const all: Tables[T][] = [];
     for (let from = 0; ; from += PAGE) {
@@ -107,6 +203,49 @@ export class SupabaseBackend implements Backend {
     if (error) throw error;
   }
 
+  async reconcileAccount(
+    accountId: string,
+    statementDate: string,
+    endingBalance: number,
+    transactionIds: string[],
+  ): Promise<void> {
+    const { error } = await this.db.rpc('reconcile_account', {
+      p_account: accountId,
+      p_statement_date: statementDate,
+      p_ending_balance: endingBalance,
+      p_txn_ids: transactionIds,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async setSplits(transactionId: string, lines: SplitLine[]): Promise<void> {
+    const { error } = await this.db.rpc('set_splits', { p_txn: transactionId, p_lines: lines });
+    if (error) throw new Error(error.message);
+  }
+
+  async closePeriod(businessId: string, through: string): Promise<void> {
+    const { error } = await this.db.rpc('close_period', {
+      p_business: businessId,
+      p_through: through,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async undoReconciliation(reconciliationId: string): Promise<void> {
+    const { error } = await this.db.rpc('undo_reconciliation', {
+      p_reconciliation: reconciliationId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async reopenPeriod(businessId: string, reason: string): Promise<void> {
+    const { error } = await this.db.rpc('reopen_period', {
+      p_business: businessId,
+      p_reason: reason,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async uploadFile(path: string, file: Blob): Promise<void> {
     const { error } = await this.db.storage.from(BUCKET).upload(path, file, { upsert: false });
     if (error) throw error;
@@ -133,6 +272,7 @@ export class SupabaseBackend implements Backend {
 /** PostgREST returns numeric columns as strings; the app works with numbers. */
 const NUMERIC = new Set([
   'amount',
+  'statement_ending_balance',
   'opening_balance',
   'business_use_pct',
   'deductible_pct',
