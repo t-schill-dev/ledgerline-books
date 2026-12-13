@@ -13,12 +13,15 @@ export class Db {
   ) {}
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
-    return {
+    // Supabase's newer secret and publishable keys (sb_...) are not JWTs. They go in the apikey header
+    // only; sending one as a Bearer token is refused. Login tokens are JWTs and still go as Bearer.
+    const h: Record<string, string> = {
       apikey: this.apiKey ?? this.env.SUPABASE_ANON_KEY ?? '',
-      authorization: `Bearer ${this.token}`,
       'content-type': 'application/json',
       ...extra,
     };
+    if (!this.token.startsWith('sb_')) h['authorization'] = `Bearer ${this.token}`;
+    return h;
   }
 
   private url(table: string, query: string): string {
