@@ -24,6 +24,19 @@ export class Db {
     return h;
   }
 
+  /** Logs the Supabase status and its error code and message (never keys or row data), then returns the 502 for the app. */
+  private async dbError(res: Response, message: string): Promise<HttpError> {
+    let detail = '';
+    try {
+      const body = (await res.json()) as { code?: unknown; message?: unknown };
+      detail = `${String(body.code ?? '')} ${String(body.message ?? '').slice(0, 200)}`.trim();
+    } catch {
+      detail = 'no JSON error body';
+    }
+    console.error('database_error', res.status, detail);
+    return new HttpError(502, 'database_error', message);
+  }
+
   private url(table: string, query: string): string {
     if (!this.env.SUPABASE_URL) throw new HttpError(503, 'not_configured', 'The AI service is not set up yet.');
     return `${this.env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${table}${query ? `?${query}` : ''}`;
@@ -31,7 +44,7 @@ export class Db {
 
   async select<T>(table: string, query: string): Promise<T[]> {
     const res = await this.doFetch.call(globalThis, this.url(table, query), { headers: this.headers() });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not read your books.');
+    if (!res.ok) throw await this.dbError(res, 'Could not read your books.');
     return (await res.json()) as T[];
   }
 
@@ -41,7 +54,7 @@ export class Db {
       headers: this.headers({ prefer: 'return=minimal' }),
       body: JSON.stringify(row),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save the usage record.');
+    if (!res.ok) throw await this.dbError(res, 'Could not save the usage record.');
   }
 
   /** Inserts rows, skipping any that already exist (by the unique columns). Returns the rows added. */
@@ -56,7 +69,7 @@ export class Db {
       headers: this.headers({ prefer: 'resolution=ignore-duplicates,return=representation' }),
       body: JSON.stringify(rows),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save the transactions.');
+    if (!res.ok) throw await this.dbError(res, 'Could not save the transactions.');
     return (await res.json()) as T[];
   }
 
@@ -66,7 +79,7 @@ export class Db {
       headers: this.headers({ prefer: 'return=representation' }),
       body: JSON.stringify(row),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+    if (!res.ok) throw await this.dbError(res, 'Could not save.');
     return ((await res.json()) as T[])[0] as T;
   }
 
@@ -87,7 +100,7 @@ export class Db {
       headers: this.headers({ prefer: 'return=minimal' }),
       body: JSON.stringify(row),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+    if (!res.ok) throw await this.dbError(res, 'Could not save.');
   }
 
   async upsert(table: string, row: Record<string, unknown>, onConflict: string): Promise<void> {
@@ -96,7 +109,7 @@ export class Db {
       headers: this.headers({ prefer: 'resolution=merge-duplicates,return=minimal' }),
       body: JSON.stringify(row),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+    if (!res.ok) throw await this.dbError(res, 'Could not save.');
   }
 
   async delete(table: string, filter: string): Promise<void> {
@@ -104,7 +117,7 @@ export class Db {
       method: 'DELETE',
       headers: this.headers(),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not save.');
+    if (!res.ok) throw await this.dbError(res, 'Could not save.');
   }
 
   /** Number of rows matching the filter (exact count, no rows returned). */
@@ -113,7 +126,7 @@ export class Db {
       method: 'HEAD',
       headers: this.headers({ prefer: 'count=exact' }),
     });
-    if (!res.ok) throw new HttpError(502, 'database_error', 'Could not read your books.');
+    if (!res.ok) throw await this.dbError(res, 'Could not read your books.');
     const range = res.headers.get('content-range') ?? '';
     const total = Number(range.split('/')[1]);
     return Number.isFinite(total) ? total : 0;
