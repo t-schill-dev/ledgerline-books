@@ -39,6 +39,65 @@ export class Review implements OnInit {
   protected readonly items = this.store.reviewQueue;
   protected readonly count = computed(() => this.items().length);
 
+  /** Ids ticked for a bulk edit. */
+  protected readonly selected = signal<ReadonlySet<string>>(new Set());
+  protected readonly selCount = computed(() => this.selected().size);
+  protected readonly allSelected = computed(
+    () => this.count() > 0 && this.items().every((t) => this.selected().has(t.id)),
+  );
+  protected readonly bulkCategory = signal<string | null>(null);
+
+  protected toggle(id: string): void {
+    this.selected.update((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+
+  protected toggleAll(on: boolean): void {
+    this.selected.set(on ? new Set(this.items().map((t) => t.id)) : new Set());
+  }
+
+  private chosen(): Transaction[] {
+    return this.items().filter((t) => this.selected().has(t.id));
+  }
+
+  /** Runs one change on every ticked row; closed or reconciled rows are skipped and counted. */
+  private async bulk(verb: string, fn: (t: Transaction) => Promise<unknown>): Promise<void> {
+    let done = 0;
+    let skipped = 0;
+    for (const t of this.chosen()) {
+      try {
+        await fn(t);
+        done++;
+      } catch {
+        skipped++;
+      }
+    }
+    this.selected.set(new Set());
+    this.toast.show(`${verb} ${done}${skipped ? ` · ${skipped} skipped (closed or reconciled)` : ''}`);
+  }
+
+  protected bulkCategorize(): Promise<void> {
+    const id = this.bulkCategory();
+    if (!id) {
+      this.toast.show('Choose a category first');
+      return Promise.resolve();
+    }
+    return this.bulk('Filed', (t) => this.store.accept(t, id));
+  }
+
+  protected bulkAccount(accountId: string): Promise<void> {
+    if (!accountId) return Promise.resolve();
+    return this.bulk('Moved', (t) => this.store.updateTransaction(t.id, { account_id: accountId }));
+  }
+
+  protected bulkExclude(): Promise<void> {
+    return this.bulk('Excluded', (t) => this.store.excludeTransaction(t.id));
+  }
+
   ngOnInit(): void {
     // Rows added in the background (the bank feed) get rule and past-match suggestions on first view.
     if (!this.store.isDemo) void this.store.suggestForNew();

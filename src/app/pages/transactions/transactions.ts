@@ -40,6 +40,11 @@ export class Transactions {
     this.toast.show('Excluded. Turn on "Show excluded" to restore it.');
   }
 
+  protected async sendToReview(id: string): Promise<void> {
+    await this.store.sendToReview(id);
+    this.toast.show('Sent to Review');
+  }
+
   protected async restore(id: string): Promise<void> {
     await this.store.restoreTransaction(id);
     this.toast.show('Restored');

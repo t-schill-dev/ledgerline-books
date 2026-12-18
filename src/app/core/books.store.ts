@@ -457,6 +457,11 @@ export class BooksStore {
     return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
   }
 
+  /** Puts a filed transaction back in the review queue. */
+  sendToReview(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { review_status: 'needs_review' });
+  }
+
   restoreTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { excluded_at: null });
   }
