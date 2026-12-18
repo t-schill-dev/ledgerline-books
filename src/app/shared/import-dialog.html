@@ -13,7 +13,7 @@
   @switch (step()) {
     @case (1) {
       <div class="field">
-        <label for="impAcct">Account</label>
+        <label for="impAcct">Which account are these transactions from?</label>
         <select id="impAcct" [ngModel]="account()" (ngModelChange)="account.set($event)">
           @for (a of store.accounts(); track a.id) {
             <option [ngValue]="a.id">
@@ -21,6 +21,10 @@
             </option>
           }
         </select>
+        <p class="sub" style="margin:4px 0 0;font-size:12px">
+          Every row in the file goes into this account. You can change it later on each
+          transaction.
+        </p>
       </div>
       <div
         class="drop"
@@ -46,6 +50,10 @@
     }
     @case (2) {
       @if (map(); as m) {
+        <p class="sub" style="margin:0 0 8px">
+          Importing into <b>{{ accountName() }}</b
+          >. <button class="btn ghost sm" type="button" (click)="step.set(1)">Change account</button>
+        </p>
         <p class="sub">
           <b>{{ fileName() }}</b> · {{ csv()!.rows.length }} rows.
           {{
@@ -149,6 +157,11 @@
       }
     }
     @case (3) {
+      <p class="sub" style="margin:0 0 8px">
+        Importing into <b>{{ accountName() }}</b
+        >. <button class="btn ghost sm" type="button" (click)="step.set(1)">Change account</button>
+        Rows with no matching rule or past transaction go to Review so you can pick a category.
+      </p>
       <div class="row">
         <span class="pill ok">{{ toImport().length }} to import</span>
         @if (dupes()) {
