@@ -126,6 +126,8 @@ export interface Transaction {
   /** True when the amount is divided across lines in transaction_splits. */
   is_split: boolean;
   deleted_at: string | null;
+  /** Hidden from lists, totals and reports but kept; can be restored. */
+  excluded_at?: string | null;
   created_at: string;
 }
 

@@ -202,7 +202,8 @@ export class LocalBackend implements Backend {
         (next['amount'] !== old['amount'] ||
           next['txn_date'] !== old['txn_date'] ||
           next['account_id'] !== old['account_id'] ||
-          (!old['deleted_at'] && next['deleted_at']))
+          (!old['deleted_at'] && next['deleted_at']) ||
+          (!old['excluded_at'] && next['excluded_at']))
       )
         throw new Error(
           'This transaction is reconciled. Undo the reconciliation to change its amount, date or account, or to delete it',

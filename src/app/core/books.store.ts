@@ -113,10 +113,16 @@ export class BooksStore {
   /** Transactions that are not deleted, newest first (includes ones still pending approval). */
   private readonly live = computed(() =>
     this.transactions()
-      .filter((t) => !t.deleted_at)
+      .filter((t) => !t.deleted_at && !t.excluded_at)
       .sort(
         (a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at),
       ),
+  );
+  /** Transactions hidden with Exclude (not deleted), newest first. They stay out of every total. */
+  readonly excludedTxns = computed(() =>
+    this.transactions()
+      .filter((t) => !t.deleted_at && !!t.excluded_at)
+      .sort((a, b) => b.txn_date.localeCompare(a.txn_date)),
   );
   /**
    * The books: everything live except transactions still pending approval (those the claude.ai
@@ -444,6 +450,15 @@ export class BooksStore {
       ...list.filter((l) => l.transaction_id !== transactionId),
       ...fresh,
     ]);
+  }
+
+  /** Hides a transaction from lists, totals and reports; Restore brings it back. */
+  excludeTransaction(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
+  }
+
+  restoreTransaction(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { excluded_at: null });
   }
 
   /** Transactions are kept for the retention period, so "delete" only hides them. */
