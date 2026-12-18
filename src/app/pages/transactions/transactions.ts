@@ -32,6 +32,7 @@ export class Transactions {
   protected readonly adding = signal(false);
   protected readonly importing = signal(false);
   protected readonly showExcluded = signal(false);
+  protected readonly showDeleted = signal(false);
 
   protected readonly title = computed(() => (this.kind() === 'income' ? 'Income' : 'Expenses'));
 
@@ -43,6 +44,23 @@ export class Transactions {
   protected async sendToReview(id: string): Promise<void> {
     await this.store.sendToReview(id);
     this.toast.show('Sent to Review');
+  }
+
+  protected async undelete(id: string): Promise<void> {
+    await this.store.restoreDeleted(id);
+    this.toast.show('Restored');
+  }
+
+  protected async erase(id: string): Promise<void> {
+    const t = this.store.transactions().find((x) => x.id === id);
+    const name = t?.payee_name || t?.description_raw || 'this transaction';
+    if (!confirm(`Delete ${name} forever? This cannot be undone.`)) return;
+    try {
+      await this.store.deleteForever(id);
+      this.toast.show('Deleted forever');
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Could not delete it');
+    }
   }
 
   protected async restore(id: string): Promise<void> {
@@ -84,16 +102,21 @@ export class Transactions {
   protected readonly rows = computed(() => {
     const q = this.q().toLowerCase();
     const inSplit = this.splitMatches();
-    return (this.showExcluded() ? this.store.excludedTxns() : this.store.ledger())
-      .filter(
-        (t) =>
-          (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
-          (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
-          (this.categoryFilter() === 'all' ||
-            (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&
-          (this.accountFilter() === 'all' || t.account_id === this.accountFilter()) &&
-          (!q || `${t.payee_name} ${t.description_raw} ${t.memo ?? ''}`.toLowerCase().includes(q)),
-      );
+    return (
+      this.showDeleted()
+        ? this.store.deletedTxns()
+        : this.showExcluded()
+          ? this.store.excludedTxns()
+          : this.store.ledger()
+    ).filter(
+      (t) =>
+        (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
+        (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
+        (this.categoryFilter() === 'all' ||
+          (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&
+        (this.accountFilter() === 'all' || t.account_id === this.accountFilter()) &&
+        (!q || `${t.payee_name} ${t.description_raw} ${t.memo ?? ''}`.toLowerCase().includes(q)),
+    );
   });
   protected readonly subtitle = computed(() => {
     const r = this.rows();

@@ -216,6 +216,11 @@ export class SupabaseBackend implements Backend {
     if (error) throw new Error(error.message);
   }
 
+  async deleteTransactionForever(id: string): Promise<void> {
+    const { error } = await this.db.rpc('delete_transaction_forever', { p_id: id });
+    if (error) throw new Error(error.message);
+  }
+
   async closePeriod(businessId: string, through: string): Promise<void> {
     const { error } = await this.db.rpc('close_period', {
       p_business: businessId,
