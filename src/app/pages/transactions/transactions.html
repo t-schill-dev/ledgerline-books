@@ -79,6 +79,7 @@
     (opened)="open.set($event)"
     (deleted)="remove($event)"
     (excluded)="exclude($event)"
+    (sentToReview)="sendToReview($event)"
     (restored)="restore($event)"
   />
   @if (store.isDemo && !store.ledger().length) {

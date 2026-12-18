@@ -1099,3 +1099,18 @@ fieldset.plain {
   box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
 }
 .row-menu .btn { justify-content: flex-start; width: 100%; }
+
+/* Sortable column headings and the select column in transaction lists. */
+.sort-btn {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.sort-btn:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.sort-btn span { opacity: 0.55; font-size: 11px; }
+th[aria-sort] .sort-btn span { opacity: 1; }
+.sel-col { width: 1%; }
