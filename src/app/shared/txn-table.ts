@@ -48,7 +48,11 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                   <button class="sort-btn" type="button" (click)="sortBy(c.key)">
                     {{ c.label }}
                     <span aria-hidden="true">{{
-                      sortKey() === c.key && sortDir() ? (sortDir() === 'asc' ? '▲' : '▼') : '⇅'
+                      sortKey() === c.key && sortDir()
+                        ? sortDir() === 'asc'
+                          ? '▲'
+                          : '▼'
+                        : '⇅'
                     }}</span>
                   </button>
                 </th>
@@ -127,43 +131,12 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                     </button>
                     @if (menuFor() === t.id) {
                       <div class="row-menu" role="menu">
-                        @if (deletedView()) {
+                        @if (excludedView()) {
                           <button
                             class="btn ghost sm"
                             type="button"
                             role="menuitem"
-                            [disabled]="store.isLocked(t)"
-                            (click)="
-                              $event.stopPropagation(); menuFor.set(null); undeleted.emit(t.id)
-                            "
-                          >
-                            Restore
-                          </button>
-                          <button
-                            class="btn ghost sm"
-                            type="button"
-                            role="menuitem"
-                            style="color:var(--expense)"
-                            [disabled]="store.isLocked(t) || t.status === 'reconciled'"
-                            [attr.title]="
-                              store.isLocked(t)
-                                ? 'This month is closed. Reopen it to erase this.'
-                                : t.status === 'reconciled'
-                                  ? 'Reconciled. Undo the reconciliation first.'
-                                  : 'Erase it for good. This cannot be undone.'
-                            "
-                            (click)="$event.stopPropagation(); menuFor.set(null); erased.emit(t.id)"
-                          >
-                            Delete forever
-                          </button>
-                        } @else if (excludedView()) {
-                          <button
-                            class="btn ghost sm"
-                            type="button"
-                            role="menuitem"
-                            (click)="
-                              $event.stopPropagation(); menuFor.set(null); restored.emit(t.id)
-                            "
+                            (click)="$event.stopPropagation(); menuFor.set(null); restored.emit(t.id)"
                           >
                             Restore
                           </button>
@@ -175,9 +148,7 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                               role="menuitem"
                               [disabled]="store.isLocked(t)"
                               title="Put it back in the Review queue"
-                              (click)="
-                                $event.stopPropagation(); menuFor.set(null); sentToReview.emit(t.id)
-                              "
+                              (click)="$event.stopPropagation(); menuFor.set(null); sentToReview.emit(t.id)"
                             >
                               Send to review
                             </button>
@@ -194,34 +165,28 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                                   ? 'Reconciled. Undo the reconciliation to exclude this.'
                                   : 'Hide it from lists and totals. You can restore it later.'
                             "
-                            (click)="
-                              $event.stopPropagation(); menuFor.set(null); excluded.emit(t.id)
-                            "
+                            (click)="$event.stopPropagation(); menuFor.set(null); excluded.emit(t.id)"
                           >
                             Exclude
                           </button>
                         }
-                        @if (!deletedView()) {
-                          <button
-                            class="btn ghost sm"
-                            type="button"
-                            role="menuitem"
-                            style="color:var(--expense)"
-                            [disabled]="store.isLocked(t) || t.status === 'reconciled'"
-                            [attr.title]="
-                              store.isLocked(t)
-                                ? 'This month is closed. Reopen it to delete this.'
-                                : t.status === 'reconciled'
-                                  ? 'Reconciled. Undo the reconciliation to delete this.'
-                                  : null
-                            "
-                            (click)="
-                              $event.stopPropagation(); menuFor.set(null); deleted.emit(t.id)
-                            "
-                          >
-                            Delete
-                          </button>
-                        }
+                        <button
+                          class="btn ghost sm"
+                          type="button"
+                          role="menuitem"
+                          style="color:var(--expense)"
+                          [disabled]="store.isLocked(t) || t.status === 'reconciled'"
+                          [attr.title]="
+                            store.isLocked(t)
+                              ? 'This month is closed. Reopen it to delete this.'
+                              : t.status === 'reconciled'
+                                ? 'Reconciled. Undo the reconciliation to delete this.'
+                                : null
+                          "
+                          (click)="$event.stopPropagation(); menuFor.set(null); deleted.emit(t.id)"
+                        >
+                          Delete
+                        </button>
                       </div>
                     }
                   </td>
@@ -249,10 +214,6 @@ export class TxnTable {
   readonly toggledAll = output<boolean>();
   readonly excluded = output<string>();
   readonly sentToReview = output<string>();
-  /** True when the list shows deleted transactions (menu offers Restore and Delete forever). */
-  readonly deletedView = input(false);
-  readonly undeleted = output<string>();
-  readonly erased = output<string>();
   readonly restored = output<string>();
   /** True when the list shows excluded transactions (menu offers Restore instead of Exclude). */
   readonly excludedView = input(false);

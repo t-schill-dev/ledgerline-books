@@ -27,6 +27,7 @@ import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
 import { openPlaidLink } from '../../core/plaid-connect';
 import { AiPanel } from './ai-panel';
+import { DeletedPanel } from './deleted-panel';
 import { ConnectorPanel } from './connector-panel';
 import { HubPanel } from './hub-panel';
 import { PasswordPanel } from './password-panel';
@@ -57,6 +58,7 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
     CloseBooksPanel,
     RecentErrorsPanel,
     AiPanel,
+    DeletedPanel,
     ConnectorPanel,
     HubPanel,
   ],
@@ -66,6 +68,15 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
 export class Settings implements OnInit {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
+  /** Settings are grouped into sections; one shows at a time. */
+  protected readonly sections = [
+    { id: 'business', label: 'Business and people' },
+    { id: 'data', label: 'Banks and data' },
+    { id: 'rules', label: 'Categories and rules' },
+    { id: 'security', label: 'Security' },
+    { id: 'connections', label: 'Connections' },
+  ] as const;
+  protected readonly section = signal<(typeof this.sections)[number]['id']>('business');
   protected readonly describe = describeRule;
   protected readonly shortDate = shortDate;
   protected readonly longDate = longDate;
