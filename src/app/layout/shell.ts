@@ -14,14 +14,13 @@ interface NavItem {
 const NAV: NavItem[] = [
   { path: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { path: 'review', label: 'Review', icon: 'review' },
-  { path: 'income', label: 'Income', icon: 'income' },
-  { path: 'expenses', label: 'Expenses', icon: 'expenses' },
+  { path: 'transactions', label: 'Transactions', icon: 'expenses' },
   { path: 'accounts', label: 'Accounts', icon: 'accounts' },
   { path: 'files', label: 'Files', icon: 'files' },
   { path: 'reports', label: 'Reports', icon: 'reports' },
   { path: 'settings', label: 'Settings', icon: 'settings' },
 ];
-const TABS = ['dashboard', 'review', 'expenses', 'accounts', 'reports'];
+const TABS = ['dashboard', 'review', 'transactions', 'accounts', 'reports'];
 
 @Component({
   selector: 'app-shell',

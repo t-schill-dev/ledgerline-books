@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
 import { downloadCsv } from '../../core/csv-export';
 import { money, today } from '../../core/format';
@@ -12,10 +13,10 @@ import { TxnTable } from '../../shared/txn-table';
 import { loadSampleData } from '../../data/sample-data';
 import { Toast } from '../../shared/toast.service';
 
-/** Income or Expenses list (route data "kind"), with filters, export and the detail drawer. */
+/** Transactions page: an Income and Expenses switch (route data "kind"), filters, export, delete and the detail drawer. */
 @Component({
   selector: 'app-transactions',
-  imports: [FormsModule, PageHead, TxnTable, TxnDrawer, AddTxnDialog, ImportDialog],
+  imports: [FormsModule, RouterLink, PageHead, TxnTable, TxnDrawer, AddTxnDialog, ImportDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './transactions.html',
 })
@@ -32,6 +33,14 @@ export class Transactions {
   protected readonly importing = signal(false);
 
   protected readonly title = computed(() => (this.kind() === 'income' ? 'Income' : 'Expenses'));
+
+  protected async remove(id: string): Promise<void> {
+    const t = this.store.ledger().find((x) => x.id === id);
+    const name = t?.payee_name || t?.description_raw || 'this transaction';
+    if (!confirm(`Delete ${name}? You can't undo this from the list.`)) return;
+    await this.store.deleteTransaction(id);
+    this.toast.show('Transaction deleted');
+  }
   protected readonly years = computed(() =>
     [...new Set(this.store.ledger().map((t) => t.txn_date.slice(0, 4)))].sort().reverse(),
   );

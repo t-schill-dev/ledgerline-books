@@ -37,18 +37,22 @@ export const routes: Routes = [
         path: 'review',
         loadComponent: () => import('./pages/review/review').then((m) => m.Review),
       },
+      { path: 'transactions', pathMatch: 'full', redirectTo: 'transactions/expenses' },
       {
-        path: 'income',
+        path: 'transactions/income',
         data: { kind: 'income' },
         loadComponent: () =>
           import('./pages/transactions/transactions').then((m) => m.Transactions),
       },
       {
-        path: 'expenses',
+        path: 'transactions/expenses',
         data: { kind: 'expense' },
         loadComponent: () =>
           import('./pages/transactions/transactions').then((m) => m.Transactions),
       },
+      // Old addresses keep working.
+      { path: 'income', redirectTo: 'transactions/income' },
+      { path: 'expenses', redirectTo: 'transactions/expenses' },
       {
         path: 'accounts',
         loadComponent: () => import('./pages/accounts/accounts').then((m) => m.Accounts),

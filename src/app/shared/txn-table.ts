@@ -18,6 +18,9 @@ import { Icon } from '../layout/icon';
               <th class="hide-sm">Category</th>
               <th class="hide-sm">Account</th>
               <th class="amt">Amount</th>
+              @if (deletable()) {
+                <th><span class="sr-only">Delete</span></th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -62,6 +65,28 @@ import { Icon } from '../layout/icon';
                 </td>
                 <td class="hide-sm">{{ store.accountLabel(t.account_id) }}</td>
                 <td class="amt num" [class.pos]="t.amount > 0">{{ money(t.amount, true) }}</td>
+                @if (deletable()) {
+                  <td>
+                    <button
+                      class="btn ghost sm"
+                      type="button"
+                      style="color:var(--expense)"
+                      [disabled]="store.isLocked(t) || t.status === 'reconciled'"
+                      [attr.title]="
+                        store.isLocked(t)
+                          ? 'This month is closed. Reopen it to delete this.'
+                          : t.status === 'reconciled'
+                            ? 'Reconciled. Undo the reconciliation to delete this.'
+                            : null
+                      "
+                      [attr.aria-label]="'Delete ' + (t.payee_name || t.description_raw)"
+                      (click)="$event.stopPropagation(); deleted.emit(t.id)"
+                      (keydown.enter)="$event.stopPropagation()"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                }
               </tr>
             }
           </tbody>
@@ -75,6 +100,9 @@ export class TxnTable {
   readonly rows = input.required<Transaction[]>();
   readonly emptyText = input('No transactions match these filters.');
   readonly opened = output<string>();
+  /** Shows a Delete button on each row; the page does the deleting. */
+  readonly deletable = input(false);
+  readonly deleted = output<string>();
   protected readonly store = inject(BooksStore);
   protected readonly money = money;
   protected readonly shortDate = shortDate;
