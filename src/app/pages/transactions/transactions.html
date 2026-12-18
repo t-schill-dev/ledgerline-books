@@ -66,6 +66,14 @@
       />
       Show excluded
     </label>
+    <label style="display:flex;gap:6px;align-items:center">
+      <input
+        type="checkbox"
+        [ngModel]="showDeleted()"
+        (ngModelChange)="showDeleted.set($event)"
+      />
+      Show deleted
+    </label>
   </div>
   <app-txn-table
     [rows]="rows()"
@@ -75,12 +83,15 @@
         : 'No transactions yet. Add one, or import a CSV from your bank.'
     "
     [deletable]="true"
-    [excludedView]="showExcluded()"
+    [excludedView]="showExcluded() && !showDeleted()"
+    [deletedView]="showDeleted()"
     (opened)="open.set($event)"
     (deleted)="remove($event)"
     (excluded)="exclude($event)"
     (sentToReview)="sendToReview($event)"
     (restored)="restore($event)"
+    (undeleted)="undelete($event)"
+    (erased)="erase($event)"
   />
   @if (store.isDemo && !store.ledger().length) {
     <div class="row" style="justify-content: center">

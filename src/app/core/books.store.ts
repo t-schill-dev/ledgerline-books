@@ -462,6 +462,23 @@ export class BooksStore {
     return this.updateTransaction(id, { review_status: 'needs_review' });
   }
 
+  /** Transactions that were deleted, newest first. They can be restored or erased for good. */
+  readonly deletedTxns = computed(() =>
+    this.transactions()
+      .filter((t) => !!t.deleted_at)
+      .sort((a, b) => b.txn_date.localeCompare(a.txn_date)),
+  );
+
+  restoreDeleted(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { deleted_at: null });
+  }
+
+  async deleteForever(id: string): Promise<void> {
+    await this.backend.deleteTransactionForever(id);
+    this.transactions.update((list) => list.filter((t) => t.id !== id));
+    this.splits.update((list) => list.filter((l) => l.transaction_id !== id));
+  }
+
   restoreTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { excluded_at: null });
   }

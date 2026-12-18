@@ -358,6 +358,22 @@ export class LocalBackend implements Backend {
     );
   }
 
+  async deleteTransactionForever(id: string): Promise<void> {
+    const t = this.read('transactions').find((r) => r['id'] === id);
+    if (!t) throw new Error('Transaction not found');
+    if (!t['deleted_at']) throw new Error('Delete the transaction first, then delete it forever');
+    if (t['status'] === 'reconciled') throw new Error('Reconciled. Undo the reconciliation first');
+    this.checkClosed(t);
+    this.write(
+      'transactions',
+      this.read('transactions').filter((r) => r['id'] !== id),
+    );
+    this.write(
+      'transaction_splits',
+      this.read('transaction_splits').filter((r) => r['transaction_id'] !== id),
+    );
+  }
+
   async closePeriod(businessId: string, through: string): Promise<void> {
     const b = this.business(businessId);
     const closedThrough = (b['books_closed_through'] as string | null) ?? null;

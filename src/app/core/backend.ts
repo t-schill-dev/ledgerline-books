@@ -105,6 +105,9 @@ export interface Backend {
   /** Reopens the latest closed month. A reason is required and is kept on record. */
   reopenPeriod(businessId: string, reason: string): Promise<void>;
 
+  /** Erases a transaction that was already deleted (not reconciled, month not closed). Owner only. */
+  deleteTransactionForever(id: string): Promise<void>;
+
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */
   fileUrl(path: string, downloadName?: string): Promise<string>;
