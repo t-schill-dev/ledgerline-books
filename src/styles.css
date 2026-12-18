@@ -1082,3 +1082,20 @@ fieldset.plain {
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
+
+/* Row action menu ("…") in transaction lists. */
+.row-menu-cell { position: relative; width: 1%; white-space: nowrap; text-align: right; }
+.row-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  display: grid;
+  min-width: 140px;
+  padding: 4px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #d8d8d8);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
+}
+.row-menu .btn { justify-content: flex-start; width: 100%; }
