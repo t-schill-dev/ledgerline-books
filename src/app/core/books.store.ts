@@ -787,8 +787,8 @@ export class BooksStore {
   }
 
   /** Makes a read-only token for the TRTS hub and reloads the connection list. */
-  async createHubToken(): Promise<{ token: string; expires_at: string }> {
-    const out = await this.aiClient().createHubToken(this.requireBusiness().id);
+  async createHubToken(name: string): Promise<{ token: string; expires_at: string }> {
+    const out = await this.aiClient().createHubToken(this.requireBusiness().id, name);
     await this.reload();
     return out;
   }

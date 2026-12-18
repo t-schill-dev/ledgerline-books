@@ -48,8 +48,8 @@ const get = (token?: string): RequestInit => ({
   headers: token ? { authorization: `Bearer ${token}` } : {},
 });
 
-async function mint(app: ReturnType<typeof setup>['app']) {
-  const res = await app('/v1/hub/token', post({ business_id: BIZ }));
+async function mint(app: ReturnType<typeof setup>['app'], name?: string) {
+  const res = await app('/v1/hub/token', post({ business_id: BIZ, name }));
   return (await res.json()) as { token: string; expires_at: string };
 }
 
@@ -67,6 +67,12 @@ describe('hub token', () => {
     });
     expect(JSON.stringify(db.tables['mcp_tokens'])).not.toContain(out.token);
     expect(new Date(String(row['expires_at'])).getTime()).toBeGreaterThan(NOW.getTime() + 300 * 86_400_000);
+  });
+  it('keeps an optional name so tokens can be told apart, and a named token still works', async () => {
+    const { app, db } = setup();
+    const { token } = await mint(app, '  Hub   QA ');
+    expect(db.tables['mcp_tokens']![0]!['client_name']).toBe('TRTS Hub: Hub QA');
+    expect((await app('/api/v1/accounts', get(token))).status).toBe(200);
   });
   it('is refused for someone who is not the owner, when signed out, or when the feature is off', async () => {
     const { app, db } = setup();
