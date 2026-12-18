@@ -82,6 +82,33 @@ import { Icon } from '../layout/icon';
                     </button>
                     @if (menuFor() === t.id) {
                       <div class="row-menu" role="menu">
+                        @if (excludedView()) {
+                          <button
+                            class="btn ghost sm"
+                            type="button"
+                            role="menuitem"
+                            (click)="$event.stopPropagation(); menuFor.set(null); restored.emit(t.id)"
+                          >
+                            Restore
+                          </button>
+                        } @else {
+                          <button
+                            class="btn ghost sm"
+                            type="button"
+                            role="menuitem"
+                            [disabled]="store.isLocked(t) || t.status === 'reconciled'"
+                            [attr.title]="
+                              store.isLocked(t)
+                                ? 'This month is closed. Reopen it to exclude this.'
+                                : t.status === 'reconciled'
+                                  ? 'Reconciled. Undo the reconciliation to exclude this.'
+                                  : 'Hide it from lists and totals. You can restore it later.'
+                            "
+                            (click)="$event.stopPropagation(); menuFor.set(null); excluded.emit(t.id)"
+                          >
+                            Exclude
+                          </button>
+                        }
                         <button
                           class="btn ghost sm"
                           type="button"
@@ -116,9 +143,13 @@ export class TxnTable {
   readonly rows = input.required<Transaction[]>();
   readonly emptyText = input('No transactions match these filters.');
   readonly opened = output<string>();
-  /** Shows a "…" menu on each row (Delete); the page does the deleting. */
+  /** Shows a "…" menu on each row (Exclude or Delete, or Restore); the page does the deleting. */
   readonly deletable = input(false);
   readonly deleted = output<string>();
+  readonly excluded = output<string>();
+  readonly restored = output<string>();
+  /** True when the list shows excluded transactions (menu offers Restore instead of Exclude). */
+  readonly excludedView = input(false);
   protected readonly store = inject(BooksStore);
   protected readonly menuFor = signal<string | null>(null);
   protected toggle(id: string): void {

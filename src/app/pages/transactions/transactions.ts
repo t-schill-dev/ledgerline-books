@@ -31,8 +31,19 @@ export class Transactions {
   protected readonly open = signal<string | null>(null);
   protected readonly adding = signal(false);
   protected readonly importing = signal(false);
+  protected readonly showExcluded = signal(false);
 
   protected readonly title = computed(() => (this.kind() === 'income' ? 'Income' : 'Expenses'));
+
+  protected async exclude(id: string): Promise<void> {
+    await this.store.excludeTransaction(id);
+    this.toast.show('Excluded. Turn on "Show excluded" to restore it.');
+  }
+
+  protected async restore(id: string): Promise<void> {
+    await this.store.restoreTransaction(id);
+    this.toast.show('Restored');
+  }
 
   protected async remove(id: string): Promise<void> {
     const t = this.store.ledger().find((x) => x.id === id);
@@ -68,8 +79,7 @@ export class Transactions {
   protected readonly rows = computed(() => {
     const q = this.q().toLowerCase();
     const inSplit = this.splitMatches();
-    return this.store
-      .ledger()
+    return (this.showExcluded() ? this.store.excludedTxns() : this.store.ledger())
       .filter(
         (t) =>
           (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
