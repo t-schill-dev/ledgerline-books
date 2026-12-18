@@ -40,6 +40,8 @@ export async function createHubToken(
 ): Promise<{ token: string; expires_at: string }> {
   assertHubApiOn(env);
   const businessId = String(body['business_id'] ?? '');
+  // An optional label so several tokens can be told apart (hub QA, hub prod, local).
+  const label = String(body['name'] ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!UUID.test(businessId)) throw new HttpError(400, 'bad_request', 'Choose a business first.');
   // Only the owner of the books can hand out access to them.
   const owned = await userDb.select<{ id: string }>(
@@ -55,7 +57,7 @@ export async function createHubToken(
     token_hash: await sha256Hex(token),
     code_hash: await sha256Hex(`hub:${randomToken(16)}`),
     scope: 'read',
-    client_name: HUB_NAME,
+    client_name: label ? `${HUB_NAME}: ${label}` : HUB_NAME,
     expires_at: expires,
   });
   return { token, expires_at: expires };
@@ -71,7 +73,7 @@ export async function hubRead(env: Env, svc: Db, request: Request, now: Date): P
   if (!raw.startsWith('llb_')) throw unauthorized();
   const [row] = await svc.select<{ id: string; business_id: string; user_id: string }>(
     'mcp_tokens',
-    `token_hash=eq.${await sha256Hex(raw)}&client_name=eq.${encodeURIComponent(HUB_NAME)}&scope=eq.read&revoked_at=is.null&expires_at=gt.${now.toISOString()}&select=id,business_id,user_id`,
+    `token_hash=eq.${await sha256Hex(raw)}&client_name=like.${encodeURIComponent(HUB_NAME)}*&scope=eq.read&revoked_at=is.null&expires_at=gt.${now.toISOString()}&select=id,business_id,user_id`,
   );
   if (!row) throw unauthorized();
   await svc.patch('mcp_tokens', `id=eq.${row.id}`, { last_used_at: now.toISOString() }).catch(() => undefined);
