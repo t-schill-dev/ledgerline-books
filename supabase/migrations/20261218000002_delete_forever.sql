@@ -5,10 +5,11 @@
 create or replace function public.block_hard_delete() returns trigger
 language plpgsql as $$
 begin
-  if current_user in ('authenticated', 'anon', 'service_role') then
-    raise exception 'Transactions are kept for 7 years. Set deleted_at instead of deleting.';
+  -- Only delete_transaction_forever() sets this, for the one row it is erasing.
+  if coalesce(current_setting('app.delete_forever_id', true), '') = old.id::text then
+    return old;
   end if;
-  return old;
+  raise exception 'Transactions are kept for 7 years. Set deleted_at instead of deleting.';
 end $$;
 
 create or replace function public.delete_transaction_forever(p_id uuid)
@@ -25,7 +26,9 @@ begin
   if t.deleted_at is null then raise exception 'Delete the transaction first, then delete it forever'; end if;
   if t.status = 'reconciled' then raise exception 'Reconciled. Undo the reconciliation first'; end if;
   -- The closed-month trigger still applies to this delete.
+  perform set_config('app.delete_forever_id', p_id::text, true);
   delete from public.transactions where id = p_id;
+  perform set_config('app.delete_forever_id', '', true);
 end $$;
 
 revoke all on function public.delete_transaction_forever(uuid) from public, anon;
