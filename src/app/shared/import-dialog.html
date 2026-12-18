@@ -265,6 +265,13 @@
   @if (error()) {
     <div class="err">{{ error() }}</div>
   }
+  @if (step() === 3 && !toImport().length && preview().length) {
+    <p class="sub" role="status" style="margin: 8px 0; color: var(--expense)">
+      Nothing to import: every row is already in your books for this account, so each was skipped as
+      a duplicate. Rows match on date, amount and description. Use "Account for every row" to import
+      into a different account.
+    </p>
+  }
   <div class="row" style="justify-content: space-between">
     <button class="btn" type="button" (click)="step() === 1 ? closed.emit() : step.set(step() - 1)">
       {{ step() === 1 ? 'Cancel' : 'Back' }}
