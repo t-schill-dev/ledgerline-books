@@ -41,7 +41,21 @@ import { Toast } from './toast.service';
         <dt>Date</dt>
         <dd>{{ longDate(t.txn_date) }}</dd>
         <dt>Account</dt>
-        <dd style="font-family:var(--f-body)">{{ store.accountLabel(t.account_id) }}</dd>
+        <dd style="font-family:var(--f-body)">
+          @if (locked() || reconciled()) {
+            {{ store.accountLabel(t.account_id) }}
+          } @else {
+            <select
+              aria-label="Account"
+              [ngModel]="t.account_id"
+              (ngModelChange)="changeAccount($event)"
+            >
+              @for (a of store.accounts(); track a.id) {
+                <option [ngValue]="a.id">{{ store.accountLabel(a.id) }}</option>
+              }
+            </select>
+          }
+        </dd>
         <dt>Source</dt>
         <dd style="font-family:var(--f-body)">{{ sourceLabel() }}</dd>
         <dt>Tax line</dt>
@@ -300,6 +314,12 @@ export class TxnDrawer {
 
   protected async save(patch: Parameters<BooksStore['updateTransaction']>[1]): Promise<void> {
     await this.store.updateTransaction(this.txnId(), patch);
+  }
+
+  protected async changeAccount(accountId: string): Promise<void> {
+    if (!accountId || accountId === this.txn()?.account_id) return;
+    await this.save({ account_id: accountId });
+    this.toast.show(`Moved to ${this.store.accountLabel(accountId)}`);
   }
 
   protected async setCategory(id: string | null): Promise<void> {

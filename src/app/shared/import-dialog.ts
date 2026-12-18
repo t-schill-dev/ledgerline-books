@@ -64,6 +64,10 @@ export class ImportDialog implements OnInit {
   protected readonly busy = signal(false);
   protected readonly dragging = signal(false);
   protected readonly savedMap = signal(false);
+  protected readonly accountName = computed(() => {
+    const id = this.account();
+    return id ? this.store.accountLabel(id) : 'no account chosen';
+  });
 
   protected readonly sampleRows = computed(() => this.csv()?.rows.slice(0, 3) ?? []);
   protected readonly good = computed(() => this.preview().filter((r) => !r.error));
