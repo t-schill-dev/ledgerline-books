@@ -140,9 +140,10 @@ const SUBGROUP_BY_CODE: Record<string, ExpenseSubgroup> = {
  * category it reports under; anything not placed goes to Other.
  */
 export function expenseSubgroup(
-  c: Pick<Category, 'code' | 'parent_id'>,
+  c: Pick<Category, 'code' | 'parent_id'> & { subgroup?: ExpenseSubgroup | null },
   all: Category[],
 ): ExpenseSubgroup {
+  if (c.subgroup) return c.subgroup;
   const byId = new Map(all.map((x) => [x.id, x]));
   let cur: Pick<Category, 'code' | 'parent_id'> | undefined = c;
   for (let i = 0; cur && i < 5; i++) {

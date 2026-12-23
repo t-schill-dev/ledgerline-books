@@ -10,7 +10,12 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
-import { categoryNameProblem, parentChoices } from '../../core/categories';
+import {
+  categoryNameProblem,
+  EXPENSE_SUBGROUPS,
+  ExpenseSubgroup,
+  parentChoices,
+} from '../../core/categories';
 import { Category } from '../../core/models';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
@@ -50,6 +55,17 @@ const KIND_LABEL: Record<Category['kind'], string> = {
             <option [ngValue]="p.id">
               {{ p.name }}{{ p.schedule_c_line ? ' · ' + lineLabel(p) : '' }}
             </option>
+          }
+        </select>
+      </div>
+    }
+    @if (custom() && isExpense()) {
+      <div class="field">
+        <label for="cGroup">Show in dropdowns under</label>
+        <select id="cGroup" [ngModel]="subgroup()" (ngModelChange)="subgroup.set($event)">
+          <option [ngValue]="null">Same group as the category it reports under</option>
+          @for (g of subgroups; track g.id) {
+            <option [ngValue]="g.id">{{ g.label }}</option>
           }
         </select>
       </div>
@@ -140,10 +156,16 @@ export class CategoryDialog implements OnInit {
   protected readonly deductible = signal<number | null>(100);
   protected readonly businessUse = signal<number | null>(100);
   protected readonly notes = signal('');
+  protected readonly subgroup = signal<ExpenseSubgroup | null>(null);
+  protected readonly subgroups = EXPENSE_SUBGROUPS;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
   protected readonly parents = computed(() => parentChoices(this.store.categories()));
+  protected readonly isExpense = computed(() => {
+    const c = this.category() ?? this.parents().find((p) => p.id === this.parentId());
+    return c?.kind === 'expense';
+  });
   protected readonly custom = computed(() => !this.category()?.is_system);
   /** The stored row of a standard category, with its standard name. */
   protected readonly base = computed(() => {
@@ -192,6 +214,7 @@ export class CategoryDialog implements OnInit {
     this.deductible.set(c.deductible_pct);
     this.businessUse.set(c.default_business_use_pct);
     this.notes.set(c.notes ?? '');
+    this.subgroup.set(c.subgroup ?? null);
   }
 
   protected lineLabel(c: Category): string {
@@ -225,7 +248,11 @@ export class CategoryDialog implements OnInit {
           name,
           default_business_use_pct: Number(this.businessUse()),
           ...(this.custom()
-            ? { deductible_pct: Number(this.deductible()), notes: this.notes().trim() || null }
+            ? {
+                deductible_pct: Number(this.deductible()),
+                notes: this.notes().trim() || null,
+                subgroup: this.isExpense() ? this.subgroup() : null,
+              }
             : {}),
         });
         this.toast.show(`${name} saved`);
@@ -236,6 +263,7 @@ export class CategoryDialog implements OnInit {
           deductible_pct: Number(this.deductible()),
           default_business_use_pct: Number(this.businessUse()),
           notes: this.notes(),
+          subgroup: this.isExpense() ? this.subgroup() : null,
         });
         this.toast.show(`${name} added`);
       }
