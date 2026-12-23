@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { downloadCsv } from '../../core/csv-export';
 import { longDate, money, money0 } from '../../core/format';
 import { QUARTERLY_CSV_HEADER, quarterlyExportRows } from '../../core/tax';
 import { TAX_DISCLAIMER, TaxPlan } from '../../core/tax-plan';
+import { RecordTaxPaymentDialog } from './record-tax-payment-dialog';
 
 /**
  * Safe harbor panel: how much to pay each quarter to avoid the underpayment penalty,
@@ -11,7 +12,7 @@ import { TAX_DISCLAIMER, TaxPlan } from '../../core/tax-plan';
  */
 @Component({
   selector: 'app-safe-harbor',
-  imports: [RouterLink],
+  imports: [RouterLink, RecordTaxPaymentDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="panel" id="safe-harbor">
@@ -111,7 +112,16 @@ import { TAX_DISCLAIMER, TaxPlan } from '../../core/tax-plan';
         }
       </div>
 
-      <div class="tbl-wrap" style="margin-top: 12px">
+      <p style="margin: 12px 0 0">
+        <b>Paid so far {{ money(sh().paid) }}</b> of {{ money(sh().requiredAnnual) }}.
+        @if (next(); as n) {
+          Next payment: <b>Q{{ n.quarter }}, {{ money(n.remaining) }}</b> by
+          {{ longDate(n.dueDate) }}.
+        } @else if (sh().requiredAnnual > 0) {
+          Every quarter is covered.
+        }
+      </p>
+      <div class="tbl-wrap" style="margin-top: 8px">
         <table>
           <caption class="sr-only">
             Quarterly estimated tax payments for
@@ -126,6 +136,7 @@ import { TAX_DISCLAIMER, TaxPlan } from '../../core/tax-plan';
               <th class="amt">To pay</th>
               <th class="amt">Paid</th>
               <th class="amt">Left</th>
+              <th></th>
               <th></th>
             </tr>
           </thead>
@@ -150,10 +161,33 @@ import { TAX_DISCLAIMER, TaxPlan } from '../../core/tax-plan';
                     }
                   }
                 </td>
+                <td class="amt">
+                  @if (q.remaining > 0) {
+                    <button class="btn sm" type="button" (click)="recording.set(q)">
+                      Record payment
+                    </button>
+                  }
+                </td>
               </tr>
             }
           </tbody>
         </table>
+      </div>
+
+      @if (plan().payments().length) {
+        <details style="margin-top: 10px">
+          <summary>Payments counted ({{ plan().payments().length }})</summary>
+          <ul class="sh-list" style="margin-top: 6px">
+            @for (p of plan().payments(); track $index) {
+              <li>{{ longDate(p.date) }}: {{ money(p.amount) }}</li>
+            }
+          </ul>
+        </details>
+      }
+      <div class="row" style="margin-top: 10px">
+        <button class="btn sm" type="button" (click)="recording.set({ quarter: 0, remaining: 0 })">
+          Record a payment
+        </button>
       </div>
 
       @if (plan().staleFigures()) {
@@ -184,6 +218,13 @@ import { TAX_DISCLAIMER, TaxPlan } from '../../core/tax-plan';
         </div>
       }
     </div>
+    @if (recording(); as r) {
+      <app-record-tax-payment-dialog
+        [label]="(r.quarter ? 'Q' + r.quarter + ' ' : '') + year()"
+        [suggested]="r.remaining"
+        (closed)="recording.set(null)"
+      />
+    }
   `,
   styles: `
     .sh-list {
@@ -218,6 +259,10 @@ export class SafeHarborPanel {
   protected readonly longDate = longDate;
   protected readonly disclaimer = TAX_DISCLAIMER;
   protected readonly sh = computed(() => this.plan().harbor());
+  /** The quarter being paid; quarter 0 is a payment not tied to one. */
+  protected readonly recording = signal<{ quarter: number; remaining: number } | null>(null);
+  /** The first quarter with something left to pay. */
+  protected readonly next = computed(() => this.sh().quarters.find((q) => q.remaining > 0) ?? null);
   protected readonly each = computed(() => this.sh().quarters[0]?.amount ?? 0);
 
   protected pct(n: number): string {
