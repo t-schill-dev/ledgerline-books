@@ -121,6 +121,12 @@ export interface Backend {
   deleteCategory(id: string, moveTo: string | null): Promise<void>;
 
   /**
+   * Owner only: takes a catalogue or recommended category out of this business's list, moving
+   * anything that uses it to moveTo first. The shared row stays; the choice can be undone.
+   */
+  removeCategory(businessId: string, id: string, moveTo: string | null): Promise<void>;
+
+  /**
    * Owner only: merges a CSV or manual account into a bank-feed account. The bank feed wins on
    * matching transactions; everything else moves over. Refused for reconciled or closed activity.
    */

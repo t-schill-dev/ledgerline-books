@@ -66,6 +66,17 @@ const SOURCE: Record<CategorySource, [string, string]> = {
         (ngModelChange)="query.set($event)"
       />
     </div>
+    @if (store.removedCategories().length) {
+      <details style="margin:0 0 12px">
+        <summary>Removed ({{ store.removedCategories().length }})</summary>
+        @for (c of store.removedCategories(); track c.id) {
+          <div class="row" style="justify-content:space-between;padding:4px 0">
+            <span>{{ c.name }}</span>
+            <button class="btn sm" type="button" (click)="restore(c)">Restore</button>
+          </div>
+        }
+      </details>
+    }
     @for (g of groups(); track g.kind) {
       <button
         type="button"
@@ -124,7 +135,7 @@ const SOURCE: Record<CategorySource, [string, string]> = {
                     >
                       Edit
                     </button>
-                    @if (!c.is_system) {
+                    @if (!required(c)) {
                       <button
                         class="btn sm"
                         type="button"
@@ -269,6 +280,15 @@ export class CategoryManager {
   protected editCategory(): Category | null {
     const e = this.editing();
     return e === 'new' ? null : e;
+  }
+
+  protected async restore(c: Category): Promise<void> {
+    try {
+      await this.store.restoreCategory(c);
+      this.toast.show(`${c.name} restored, turned off`);
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Could not restore the category');
+    }
   }
 
   protected async toggle(c: Category, box: HTMLInputElement): Promise<void> {

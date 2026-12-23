@@ -15,6 +15,7 @@ import {
   EXPENSE_SUBGROUPS,
   ExpenseSubgroup,
   parentChoices,
+  isRequiredCategory,
   sortCategories,
 } from '../../core/categories';
 import { Category } from '../../core/models';
@@ -130,7 +131,7 @@ const KIND_LABEL: Record<Category['kind'], string> = {
       <div class="err">{{ error() }}</div>
     }
     <div class="row" style="justify-content:space-between">
-      @if (category() && custom()) {
+      @if (canDelete()) {
         <button
           class="btn"
           type="button"
@@ -193,6 +194,10 @@ export class CategoryDialog implements OnInit {
     const c = this.category() ?? this.parents().find((p) => p.id === this.parentId());
     return c?.kind === 'expense';
   });
+  protected readonly canDelete = computed(() => {
+    const c = this.category();
+    return !!c && !(c.is_system && isRequiredCategory(c));
+  });
   protected readonly custom = computed(() => !this.category()?.is_system);
   /** The stored row of a standard category, with its standard name. */
   protected readonly base = computed(() => {
@@ -242,7 +247,7 @@ export class CategoryDialog implements OnInit {
     this.businessUse.set(c.default_business_use_pct);
     this.notes.set(c.notes ?? '');
     this.subgroup.set(c.subgroup ?? null);
-    if (this.startDelete() && !c.is_system) void this.remove();
+    if (this.startDelete() && !(c.is_system && isRequiredCategory(c))) void this.remove();
   }
 
   protected lineLabel(c: Category): string {
