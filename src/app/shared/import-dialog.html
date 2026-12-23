@@ -13,7 +13,7 @@
   @switch (step()) {
     @case (1) {
       <div class="field">
-        <label for="impAcct">Account</label>
+        <label for="impAcct">Which account are these transactions from?</label>
         <select id="impAcct" [ngModel]="account()" (ngModelChange)="account.set($event)">
           @for (a of store.accounts(); track a.id) {
             <option [ngValue]="a.id">
@@ -21,6 +21,10 @@
             </option>
           }
         </select>
+        <p class="sub" style="margin:4px 0 0;font-size:12px">
+          Every row in the file goes into this account. You can change it later on each
+          transaction.
+        </p>
       </div>
       <div
         class="drop"
@@ -46,6 +50,10 @@
     }
     @case (2) {
       @if (map(); as m) {
+        <p class="sub" style="margin:0 0 8px">
+          Importing into <b>{{ accountName() }}</b
+          >. <button class="btn ghost sm" type="button" (click)="step.set(1)">Change account</button>
+        </p>
         <p class="sub">
           <b>{{ fileName() }}</b> · {{ csv()!.rows.length }} rows.
           {{
@@ -149,6 +157,20 @@
       }
     }
     @case (3) {
+      <p class="sub" style="margin:0 0 8px">
+        Default account: <b>{{ accountName() }}</b
+        >. You can pick a different account for any row below, or for all rows at once. Rows with
+        no matching rule or past transaction go to Review so you can pick a category.
+      </p>
+      <div class="field" style="max-width:360px">
+        <label for="impAllAcct">Account for every row</label>
+        <select id="impAllAcct" [ngModel]="''" (ngModelChange)="setAllAccounts($event)">
+          <option value="">Keep each row's account below</option>
+          @for (a of accountList(); track a.id) {
+            <option [value]="a.id">{{ store.accountLabel(a.id) }}</option>
+          }
+        </select>
+      </div>
       <div class="row">
         <span class="pill ok">{{ toImport().length }} to import</span>
         @if (dupes()) {
@@ -168,6 +190,7 @@
               <th></th>
               <th>Date</th>
               <th>Description</th>
+              <th>Account</th>
               <th>Category</th>
               <th class="amt">Amount</th>
             </tr>
@@ -190,6 +213,17 @@
                   @if (r.duplicate) {
                     <span class="src-tag">Already imported</span>
                   }
+                </td>
+                <td>
+                  <select
+                    [attr.aria-label]="'Account for ' + r.payee"
+                    [ngModel]="r.accountId"
+                    (ngModelChange)="setRowAccount(r.line, $event)"
+                  >
+                    @for (a of accountList(); track a.id) {
+                      <option [value]="a.id">{{ store.accountLabel(a.id) }}</option>
+                    }
+                  </select>
                 </td>
                 <td>
                   <app-category-select
@@ -230,6 +264,13 @@
 
   @if (error()) {
     <div class="err">{{ error() }}</div>
+  }
+  @if (step() === 3 && !toImport().length && preview().length) {
+    <p class="sub" role="status" style="margin: 8px 0; color: var(--expense)">
+      Nothing to import: every row is already in your books for this account, so each was skipped as
+      a duplicate. Rows match on date, amount and description. Use "Account for every row" to import
+      into a different account.
+    </p>
   }
   <div class="row" style="justify-content: space-between">
     <button class="btn" type="button" (click)="step() === 1 ? closed.emit() : step.set(step() - 1)">

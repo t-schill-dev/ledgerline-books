@@ -1,4 +1,4 @@
-<app-page-head [title]="title()" [sub]="subtitle()">
+<app-page-head title="Transactions" [sub]="subtitle()">
   <button class="btn" type="button" (click)="export()" [disabled]="!rows().length">
     Export CSV
   </button>
@@ -7,6 +7,22 @@
     Add {{ kind() === 'income' ? 'income' : 'expense' }}
   </button>
 </app-page-head>
+<nav class="row" aria-label="Transaction type" style="gap:8px;margin-bottom:12px">
+  <a
+    class="btn"
+    [class.primary]="kind() === 'income'"
+    routerLink="/transactions/income"
+    [attr.aria-current]="kind() === 'income' ? 'page' : null"
+    >Income</a
+  >
+  <a
+    class="btn"
+    [class.primary]="kind() === 'expense'"
+    routerLink="/transactions/expenses"
+    [attr.aria-current]="kind() === 'expense' ? 'page' : null"
+    >Expenses</a
+  >
+</nav>
 <div class="panel">
   <div class="filters" style="margin-bottom: 12px">
     <input
@@ -42,6 +58,14 @@
         <option [value]="a.id">{{ a.name }}</option>
       }
     </select>
+    <label style="display:flex;gap:6px;align-items:center">
+      <input
+        type="checkbox"
+        [ngModel]="showExcluded()"
+        (ngModelChange)="showExcluded.set($event)"
+      />
+      Show excluded
+    </label>
   </div>
   <app-txn-table
     [rows]="rows()"
@@ -50,7 +74,13 @@
         ? 'No transactions match these filters.'
         : 'No transactions yet. Add one, or import a CSV from your bank.'
     "
+    [deletable]="true"
+    [excludedView]="showExcluded()"
     (opened)="open.set($event)"
+    (deleted)="remove($event)"
+    (excluded)="exclude($event)"
+    (sentToReview)="sendToReview($event)"
+    (restored)="restore($event)"
   />
   @if (store.isDemo && !store.ledger().length) {
     <div class="row" style="justify-content: center">

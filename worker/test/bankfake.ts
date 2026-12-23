@@ -32,6 +32,7 @@ export class MemoryDb {
     const match = (r: Row) =>
       filters.every(([k, v]) => {
         if (v.startsWith('eq.')) return String(r[k]) === v.slice(3);
+        if (v.startsWith('like.')) return String(r[k] ?? '').startsWith(v.slice(5).replace(/\*$/, ''));
         if (v.startsWith('neq.')) return String(r[k]) !== v.slice(4);
         if (v === 'is.null') return r[k] === null || r[k] === undefined;
         if (v.startsWith('gte.')) return String(r[k] ?? '') >= v.slice(4);

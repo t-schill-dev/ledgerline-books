@@ -9,7 +9,19 @@
   "workers_dev": true,
   // Settings are NOT kept in this file. Set them in Cloudflare (Settings, Variables and secrets),
   // so no address or on/off switch is written in code. This keeps what you set there on every deploy.
-  "keep_vars": true
+  "keep_vars": true,
+  // Branch previews (`wrangler preview`, used for non-production branches) need this block.
+  "previews": {},
+  // QA: its own Worker, deployed from the uat branch with `npx wrangler deploy --env qa`.
+  // It reads the same database as production. Its own variables and secrets are set in Cloudflare,
+  // and APP_URL / ALLOWED_ORIGINS there must be the Books QA address.
+  "env": {
+    "qa": {
+      "name": "ledgerline-ai-qa",
+      "workers_dev": true,
+      "keep_vars": true
+    }
+  }
   //
   // Variables (type Text). Anything not set is off, or uses a safe built-in limit:
   //   FEATURE_BANK_FEED, FEATURE_HUB_API, FEATURE_CATEGORIZE, FEATURE_DOCUMENTS, FEATURE_MCP

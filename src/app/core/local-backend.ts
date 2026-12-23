@@ -202,7 +202,8 @@ export class LocalBackend implements Backend {
         (next['amount'] !== old['amount'] ||
           next['txn_date'] !== old['txn_date'] ||
           next['account_id'] !== old['account_id'] ||
-          (!old['deleted_at'] && next['deleted_at']))
+          (!old['deleted_at'] && next['deleted_at']) ||
+          (!old['excluded_at'] && next['excluded_at']))
       )
         throw new Error(
           'This transaction is reconciled. Undo the reconciliation to change its amount, date or account, or to delete it',
@@ -355,6 +356,65 @@ export class LocalBackend implements Backend {
           : t,
       ),
     );
+  }
+
+  async deleteTransactionForever(id: string): Promise<void> {
+    const t = this.read('transactions').find((r) => r['id'] === id);
+    if (!t) throw new Error('Transaction not found');
+    if (!t['deleted_at']) throw new Error('Delete the transaction first, then delete it forever');
+    if (t['status'] === 'reconciled') throw new Error('Reconciled. Undo the reconciliation first');
+    this.checkClosed(t);
+    this.write(
+      'transactions',
+      this.read('transactions').filter((r) => r['id'] !== id),
+    );
+    this.write(
+      'transaction_splits',
+      this.read('transaction_splits').filter((r) => r['transaction_id'] !== id),
+    );
+  }
+
+  async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
+    if (confirmation !== 'RESET DATA') throw new Error('Type RESET DATA to confirm');
+    const closed = this.business(businessId)['books_closed_through'] as string | null;
+    if (closed)
+      throw new Error(
+        `Books are closed through ${closed}. Reopen the closed months before resetting`,
+      );
+    const mine = (r: Row) => r['business_id'] === businessId;
+    const txnIds = new Set(
+      this.read('transactions')
+        .filter(mine)
+        .map((t) => t['id']),
+    );
+    const accountIds = new Set(
+      this.read('accounts')
+        .filter(mine)
+        .map((a) => a['id']),
+    );
+    const keep = (table: TableName, drop: (r: Row) => boolean) =>
+      this.write(
+        table,
+        this.read(table).filter((r) => !drop(r)),
+      );
+    keep('transaction_splits', (r) => txnIds.has(r['transaction_id']));
+    keep('transaction_files', (r) => txnIds.has(r['transaction_id']));
+    keep('transactions', mine);
+    keep('reconciliations', (r) => accountIds.has(r['account_id']));
+    for (const t of [
+      'import_batches',
+      'mileage_logs',
+      'tax_estimates',
+      'estimated_payments',
+      'period_closes',
+      'ai_interactions',
+      'categorization_rules',
+      'files',
+      'payees',
+      'bank_connections',
+      'accounts',
+    ] as TableName[])
+      keep(t, mine);
   }
 
   async closePeriod(businessId: string, through: string): Promise<void> {

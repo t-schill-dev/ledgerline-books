@@ -33,6 +33,8 @@ interface PreviewRow extends ImportRow {
   how: 'rule' | 'past_match' | 'you' | null;
   include: boolean;
   duplicate: boolean;
+  /** The account this row will be imported into (defaults to the one chosen in step 1). */
+  accountId: string;
 }
 
 /**
@@ -57,6 +59,7 @@ export class ImportDialog implements OnInit {
   protected readonly account = signal<string | null>(null);
   protected readonly fileName = signal('');
   private rawText = '';
+  private existingKeys = new Set<string>();
   protected readonly csv = signal<ParsedCsv | null>(null);
   protected readonly map = signal<ColumnMap | null>(null);
   protected readonly preview = signal<PreviewRow[]>([]);
@@ -64,6 +67,10 @@ export class ImportDialog implements OnInit {
   protected readonly busy = signal(false);
   protected readonly dragging = signal(false);
   protected readonly savedMap = signal(false);
+  protected readonly accountName = computed(() => {
+    const id = this.account();
+    return id ? this.store.accountLabel(id) : 'no account chosen';
+  });
 
   protected readonly sampleRows = computed(() => this.csv()?.rows.slice(0, 3) ?? []);
   protected readonly good = computed(() => this.preview().filter((r) => !r.error));
@@ -72,6 +79,7 @@ export class ImportDialog implements OnInit {
   protected readonly toImport = computed(() =>
     this.good().filter((r) => r.include && !r.duplicate),
   );
+  protected readonly accountList = computed(() => this.store.accounts().filter((a) => a.is_active));
   protected readonly matched = computed(
     () =>
       this.good().filter((r) => !r.duplicate && (r.how === 'rule' || r.how === 'past_match'))
@@ -157,11 +165,11 @@ export class ImportDialog implements OnInit {
     const acct = this.account();
     if (!acct) return this.error.set('Choose the account these transactions belong to.');
     const rows = readRows(this.csv()!, this.map()!);
-    const existing = new Set(
+    this.existingKeys = new Set(
       this.store
         .transactions()
-        .filter((t) => t.account_id === acct)
-        .map((t) => t.external_id),
+        .filter((t) => t.external_id)
+        .map((t) => `${t.account_id}|${t.external_id}`),
     );
     const history = this.store.ledger();
     this.preview.set(
@@ -179,9 +187,10 @@ export class ImportDialog implements OnInit {
               this.store.rules(),
               history,
             );
-        const duplicate = existing.has(r.externalId);
+        const duplicate = this.existingKeys.has(`${acct}|${r.externalId}`);
         return {
           ...r,
+          accountId: acct,
           payee,
           categoryId: s?.category_id ?? null,
           how: s?.source ?? null,
@@ -197,6 +206,27 @@ export class ImportDialog implements OnInit {
   protected setCategory(line: number, id: string | null): void {
     this.preview.update((rows) =>
       rows.map((r) => (r.line === line ? { ...r, categoryId: id, how: 'you' } : r)),
+    );
+  }
+
+  /** Moves one row to another account; it may then turn out to be already imported there. */
+  protected setRowAccount(line: number, accountId: string): void {
+    this.preview.update((rows) =>
+      rows.map((r) => {
+        if (r.line !== line) return r;
+        const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
+        return { ...r, accountId, duplicate, include: !duplicate };
+      }),
+    );
+  }
+
+  protected setAllAccounts(accountId: string): void {
+    if (!accountId) return;
+    this.preview.update((rows) =>
+      rows.map((r) => {
+        const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
+        return { ...r, accountId, duplicate, include: !duplicate };
+      }),
     );
   }
 
@@ -245,7 +275,7 @@ export class ImportDialog implements OnInit {
       });
       const created = await this.store.addTransactions(
         rows.map((r) => ({
-          account_id: acct,
+          account_id: r.accountId,
           txn_date: r.date!,
           amount: r.amount!,
           description_raw: r.description,

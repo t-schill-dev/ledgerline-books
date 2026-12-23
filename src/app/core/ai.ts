@@ -137,10 +137,10 @@ export class AiClient {
   }
 
   /** Makes a read-only token for the TRTS hub. Shown once; only its hash is kept. */
-  createHubToken(businessId: string): Promise<{ token: string; expires_at: string }> {
+  createHubToken(businessId: string, name: string): Promise<{ token: string; expires_at: string }> {
     return this.call('/v1/hub/token', {
       method: 'POST',
-      body: JSON.stringify({ business_id: businessId }),
+      body: JSON.stringify({ business_id: businessId, name }),
     });
   }
 

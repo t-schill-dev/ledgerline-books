@@ -113,10 +113,16 @@ export class BooksStore {
   /** Transactions that are not deleted, newest first (includes ones still pending approval). */
   private readonly live = computed(() =>
     this.transactions()
-      .filter((t) => !t.deleted_at)
+      .filter((t) => !t.deleted_at && !t.excluded_at)
       .sort(
         (a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at),
       ),
+  );
+  /** Transactions hidden with Exclude (not deleted), newest first. They stay out of every total. */
+  readonly excludedTxns = computed(() =>
+    this.transactions()
+      .filter((t) => !t.deleted_at && !!t.excluded_at)
+      .sort((a, b) => b.txn_date.localeCompare(a.txn_date)),
   );
   /**
    * The books: everything live except transactions still pending approval (those the claude.ai
@@ -444,6 +450,45 @@ export class BooksStore {
       ...list.filter((l) => l.transaction_id !== transactionId),
       ...fresh,
     ]);
+  }
+
+  /** Hides a transaction from lists, totals and reports; Restore brings it back. */
+  excludeTransaction(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
+  }
+
+  /** Puts a filed transaction back in the review queue. */
+  sendToReview(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { review_status: 'needs_review' });
+  }
+
+  /** Transactions that were deleted, newest first. They can be restored or erased for good. */
+  readonly deletedTxns = computed(() =>
+    this.transactions()
+      .filter((t) => !!t.deleted_at)
+      .sort((a, b) => b.txn_date.localeCompare(a.txn_date)),
+  );
+
+  restoreDeleted(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { deleted_at: null });
+  }
+
+  async deleteForever(id: string): Promise<void> {
+    await this.backend.deleteTransactionForever(id);
+    this.transactions.update((list) => list.filter((t) => t.id !== id));
+    this.splits.update((list) => list.filter((l) => l.transaction_id !== id));
+  }
+
+  /** Owner only: erases money data and accounts, then reloads everything from the database. */
+  async resetData(confirmation: string): Promise<void> {
+    const biz = this.business();
+    if (!biz || !this.isOwner()) throw new Error('Only the owner can reset data');
+    await this.backend.resetBusinessData(biz.id, confirmation);
+    await this.reload();
+  }
+
+  restoreTransaction(id: string): Promise<Transaction> {
+    return this.updateTransaction(id, { excluded_at: null });
   }
 
   /** Transactions are kept for the retention period, so "delete" only hides them. */
@@ -787,8 +832,8 @@ export class BooksStore {
   }
 
   /** Makes a read-only token for the TRTS hub and reloads the connection list. */
-  async createHubToken(): Promise<{ token: string; expires_at: string }> {
-    const out = await this.aiClient().createHubToken(this.requireBusiness().id);
+  async createHubToken(name: string): Promise<{ token: string; expires_at: string }> {
+    const out = await this.aiClient().createHubToken(this.requireBusiness().id, name);
     await this.reload();
     return out;
   }

@@ -27,6 +27,8 @@ import { CloseBooksPanel } from './close-books-panel';
 import { CategoryManager } from './category-manager';
 import { openPlaidLink } from '../../core/plaid-connect';
 import { AiPanel } from './ai-panel';
+import { DeletedPanel } from './deleted-panel';
+import { ResetPanel } from './reset-panel';
 import { ConnectorPanel } from './connector-panel';
 import { HubPanel } from './hub-panel';
 import { PasswordPanel } from './password-panel';
@@ -57,6 +59,8 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
     CloseBooksPanel,
     RecentErrorsPanel,
     AiPanel,
+    DeletedPanel,
+    ResetPanel,
     ConnectorPanel,
     HubPanel,
   ],
@@ -66,6 +70,15 @@ const STATUS: Record<BankConnection['status'], [string, string]> = {
 export class Settings implements OnInit {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
+  /** Settings are grouped into sections; one shows at a time. */
+  protected readonly sections = [
+    { id: 'business', label: 'Business and people' },
+    { id: 'data', label: 'Banks and data' },
+    { id: 'rules', label: 'Categories and rules' },
+    { id: 'security', label: 'Security' },
+    { id: 'connections', label: 'Connections' },
+  ] as const;
+  protected readonly section = signal<(typeof this.sections)[number]['id']>('business');
   protected readonly describe = describeRule;
   protected readonly shortDate = shortDate;
   protected readonly longDate = longDate;
@@ -304,10 +317,10 @@ export class Settings implements OnInit {
   }
 
   /** Downloads every row the business owns as one JSON file. */
-  protected async exportAll(): Promise<void> {
+  protected async exportAll(): Promise<boolean> {
     const biz = this.store.business();
     const user = this.store.user();
-    if (!biz || !user) return;
+    if (!biz || !user) return false;
     this.exporting.set(true);
     try {
       const db = this.store.backend;
@@ -365,12 +378,17 @@ export class Settings implements OnInit {
         /* private mode: the date just isn't remembered */
       }
       this.toast.show(`Backup downloaded: ${transactions.length} transactions`);
+      return true;
     } catch (e) {
       this.toast.show(e instanceof Error ? e.message : 'Backup failed');
+      return false;
     } finally {
       this.exporting.set(false);
     }
   }
+
+  /** Handed to the Reset data panel so it can take a backup first. */
+  protected readonly takeBackup = (): Promise<boolean> => this.exportAll();
 
   // ------------------------------------------------------------ rules and categories
   protected readonly editing = signal<CategorizationRule | 'new' | null>(null);

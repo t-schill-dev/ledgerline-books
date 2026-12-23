@@ -12,5 +12,17 @@
   },
   "preview_urls": true,
   // Settings for branch previews; everything else is inherited from above.
-  "previews": {}
+  "previews": {},
+  // QA: its own Worker, built from the uat branch with `npx wrangler deploy --env qa`.
+  // Address (books-qa) and the API address (build variable AI_API_URL) are set in Cloudflare.
+  "env": {
+    "qa": {
+      "name": "ledgerline-books-qa",
+      "assets": {
+        "directory": "./dist/ledgerline-books/browser",
+        "not_found_handling": "single-page-application"
+      },
+      "preview_urls": true
+    }
+  }
 }

@@ -13,7 +13,7 @@
 @if (empty()) {
   <div class="panel empty">
     No transactions yet. Import a CSV from
-    <a routerLink="/expenses">Expenses</a> or an account page, or add one by hand.
+    <a routerLink="/transactions/expenses">Expenses</a> or an account page, or add one by hand.
   </div>
 }
 
@@ -117,7 +117,7 @@
   <div class="panel">
     <div class="panel-h">
       <h2>Top expense categories</h2>
-      <a class="btn ghost sm" routerLink="/expenses">All expenses</a>
+      <a class="btn ghost sm" routerLink="/transactions/expenses">All expenses</a>
     </div>
     @for (r of top(); track r.category.id) {
       <div class="bar-row">
