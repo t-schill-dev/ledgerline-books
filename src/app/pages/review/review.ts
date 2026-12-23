@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { confidenceLabel } from '../../core/ai';
 import { BooksStore } from '../../core/books.store';
+import { reviewFlag, ReviewFlag } from '../../core/csv-import';
 import { money, shortDate } from '../../core/format';
 import { Transaction } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
@@ -38,6 +39,64 @@ export class Review implements OnInit {
   protected readonly confidence = confidenceLabel;
   protected readonly items = this.store.reviewQueue;
   protected readonly count = computed(() => this.items().length);
+
+  /** Rows the owner said are fine (not a duplicate, not recurring), for this visit. */
+  private readonly dismissed = signal<ReadonlySet<string>>(new Set());
+  /** Same amount in the same account as another transaction: a possible duplicate or recurring. */
+  protected readonly flags = computed(() => {
+    const known = this.live();
+    const out = new Map<string, ReviewFlag>();
+    for (const t of this.items()) {
+      if (this.dismissed().has(t.id)) continue;
+      const f = reviewFlag({ id: t.id, date: t.txn_date, amount: t.amount }, t.account_id, known);
+      if (f) out.set(t.id, f);
+    }
+    return out;
+  });
+  private readonly live = computed(() =>
+    this.store.transactions().filter((t) => !t.deleted_at && !t.excluded_at),
+  );
+  /** Possible duplicates first, then possible recurring, then the rest, each with a heading. */
+  protected readonly rows = computed(() => {
+    const flags = this.flags();
+    const rank = (t: Transaction) => {
+      const k = flags.get(t.id)?.kind;
+      return k === 'duplicate' ? 0 : k === 'recurring' ? 1 : 2;
+    };
+    const sorted = [...this.items()].sort((a, b) => rank(a) - rank(b));
+    const heads = ['Possible duplicates', 'Possible recurring', 'Everything else'];
+    const hasFlags = sorted.some((t) => rank(t) < 2);
+    return sorted.map((t, i) => ({
+      t,
+      flag: flags.get(t.id) ?? null,
+      heading: hasFlags && (i === 0 || rank(sorted[i - 1]) !== rank(t)) ? heads[rank(t)] : null,
+    }));
+  });
+
+  protected dismiss(id: string): void {
+    this.dismissed.update((s) => new Set(s).add(id));
+  }
+
+  /** Marks this one and the earlier ones with the same amount as a regular charge. */
+  protected async markRecurring(t: Transaction): Promise<void> {
+    const ids = [t.id, ...(this.flags().get(t.id)?.matchIds ?? [])];
+    try {
+      for (const id of ids) {
+        const row = this.live().find((x) => x.id === id);
+        if (row && !row.is_recurring) await this.store.setRecurring(id, true);
+      }
+      this.toast.show('Marked as recurring');
+    } catch {
+      this.dismiss(t.id);
+      this.toast.show('Marked what it could; a closed month blocks the rest');
+    }
+  }
+
+  /** The row is a repeat of one already booked: leave it out of the books. */
+  protected async rejectDuplicate(t: Transaction): Promise<void> {
+    await this.store.excludeTransaction(t.id);
+    this.toast.show('Excluded as a duplicate. Restore it from Transactions if that was wrong.');
+  }
 
   /** Ids ticked for a bulk edit. */
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
@@ -77,7 +136,9 @@ export class Review implements OnInit {
       }
     }
     this.selected.set(new Set());
-    this.toast.show(`${verb} ${done}${skipped ? ` · ${skipped} skipped (closed or reconciled)` : ''}`);
+    this.toast.show(
+      `${verb} ${done}${skipped ? ` · ${skipped} skipped (closed or reconciled)` : ''}`,
+    );
   }
 
   protected bulkCategorize(): Promise<void> {

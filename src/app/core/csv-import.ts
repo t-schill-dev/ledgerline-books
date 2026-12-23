@@ -186,6 +186,44 @@ export function findPossibleDuplicate(
   return { date: t.txn_date, description: t.description_raw || t.payee_name || '' };
 }
 
+export interface ReviewFlag {
+  kind: 'duplicate' | 'recurring';
+  /** The closest earlier or later transaction with the same amount. */
+  match: PossibleDuplicate;
+  /** Every same-amount transaction in the account, so "recurring" can mark the whole series. */
+  matchIds: string[];
+}
+
+/**
+ * For a row already in the review queue (for example from the bank feed): is it a possible
+ * repeat of the same amount in the same account? One whose dates fall on a regular schedule
+ * (weekly, every two weeks, monthly, quarterly, yearly) or that matches one the owner marked
+ * recurring is "recurring"; any other repeat is a possible duplicate.
+ */
+export function reviewFlag(
+  row: { id: string; date: string; amount: number },
+  accountId: string,
+  others: (KnownTxn & { id: string })[],
+): ReviewFlag | null {
+  const same = others.filter(
+    (t) => t.id !== row.id && t.account_id === accountId && t.amount === row.amount,
+  );
+  if (!same.length) return null;
+  const near = [...same].sort(
+    (a, b) =>
+      Math.abs(days(a.txn_date) - days(row.date)) - Math.abs(days(b.txn_date) - days(row.date)),
+  )[0];
+  const fits = same.some((t) => {
+    const gap = Math.abs(days(t.txn_date) - days(row.date));
+    return SCHEDULES.some(([every, give]) => Math.abs(gap - every) <= give);
+  });
+  return {
+    kind: same.some((t) => t.is_recurring) || fits ? 'recurring' : 'duplicate',
+    match: { date: near.txn_date, description: near.description_raw || near.payee_name || '' },
+    matchIds: same.map((t) => t.id),
+  };
+}
+
 function year(y: number): number {
   return y < 100 ? 2000 + y : y;
 }

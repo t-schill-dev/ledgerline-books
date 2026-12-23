@@ -7,6 +7,7 @@ import {
   parseDate,
   readRows,
   SAMPLE_CSV,
+  reviewFlag,
 } from './csv-import';
 
 describe('csv import', () => {
@@ -107,5 +108,46 @@ describe('recurring marker', () => {
       },
     ];
     expect(findPossibleDuplicate({ date: '2026-12-20', amount: -20 }, 'a1', rows)).toBeNull();
+  });
+});
+
+describe('reviewFlag', () => {
+  const k = (id: string, date: string, extra: object = {}) => ({
+    id,
+    account_id: 'a',
+    txn_date: date,
+    amount: -500,
+    description_raw: 'Madison Bicycle Shop',
+    payee_name: null,
+    ...extra,
+  });
+  it('calls a monthly repeat recurring', () => {
+    const f = reviewFlag({ id: 'n', date: '2026-12-19', amount: -500 }, 'a', [
+      k('o', '2026-11-19'),
+    ]);
+    expect(f?.kind).toBe('recurring');
+  });
+  it('calls an off-schedule repeat a possible duplicate', () => {
+    const f = reviewFlag({ id: 'n', date: '2026-12-08', amount: -500 }, 'a', [
+      k('o', '2026-11-19'),
+    ]);
+    expect(f?.kind).toBe('duplicate');
+  });
+  it('ignores itself, other accounts and other amounts', () => {
+    expect(
+      reviewFlag({ id: 'n', date: '2026-12-19', amount: -500 }, 'a', [k('n', '2026-11-19')]),
+    ).toBeNull();
+    expect(
+      reviewFlag({ id: 'n', date: '2026-12-19', amount: -500 }, 'b', [k('o', '2026-11-19')]),
+    ).toBeNull();
+    expect(
+      reviewFlag({ id: 'n', date: '2026-12-19', amount: -40 }, 'a', [k('o', '2026-11-19')]),
+    ).toBeNull();
+  });
+  it('treats one the owner marked recurring as recurring', () => {
+    const f = reviewFlag({ id: 'n', date: '2026-12-08', amount: -500 }, 'a', [
+      k('o', '2026-11-19', { is_recurring: true }),
+    ]);
+    expect(f?.kind).toBe('recurring');
   });
 });
