@@ -374,6 +374,10 @@ export class LocalBackend implements Backend {
     );
   }
 
+  async mergeAccounts(): Promise<{ moved: number; duplicates_removed: number }> {
+    throw new Error('Merging accounts needs a bank feed, which the demo does not have.');
+  }
+
   async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
     if (confirmation !== 'RESET DATA') throw new Error('Type RESET DATA to confirm');
     const closed = this.business(businessId)['books_closed_through'] as string | null;
