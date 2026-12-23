@@ -52,7 +52,11 @@
       }
     </div>
   }
-  @for (t of items(); track t.id) {
+  @for (r of rows(); track r.t.id) {
+    @let t = r.t;
+    @if (r.heading) {
+      <h3 style="margin: 14px 0 4px; font-size: 14px">{{ r.heading }}</h3>
+    }
     <div class="review-item" style="grid-template-columns: auto minmax(0, 1fr) auto">
       <input
         type="checkbox"
@@ -85,6 +89,41 @@
             >{{ money(t.amount, true) }}</span
           >
         </div>
+        @if (r.flag; as f) {
+          <div class="ai-suggest" role="group">
+            <div>
+              <b>{{ f.kind === 'duplicate' ? 'Possible duplicate' : 'Possible recurring' }}</b>
+              <br /><span class="why"
+                >Same amount in this account on {{ shortDate(f.match.date)
+                }}{{ f.match.description ? ' (' + f.match.description + ')' : '' }}.
+                {{
+                  f.kind === 'duplicate'
+                    ? 'Reject it if it is the same charge twice.'
+                    : 'It repeats on a regular schedule.'
+                }}</span
+              >
+            </div>
+            <div class="row" style="gap: 6px">
+              @if (f.kind === 'duplicate') {
+                <button class="btn sm" type="button" (click)="rejectDuplicate(t)">
+                  Duplicate, reject
+                </button>
+                <button class="btn sm" type="button" (click)="markRecurring(t)">Recurring</button>
+                <button class="btn sm" type="button" (click)="dismiss(t.id)">
+                  Not a duplicate
+                </button>
+              } @else {
+                <button class="btn primary sm" type="button" (click)="markRecurring(t)">
+                  Mark recurring
+                </button>
+                <button class="btn sm" type="button" (click)="rejectDuplicate(t)">
+                  Duplicate, reject
+                </button>
+                <button class="btn sm" type="button" (click)="dismiss(t.id)">Not recurring</button>
+              }
+            </div>
+          </div>
+        }
         <div class="ai-line">
           <span class="ai-dot">{{
             t.suggestion_source === 'rule' ? 'R' : t.suggestion_source === 'past_match' ? 'P' : '?'
