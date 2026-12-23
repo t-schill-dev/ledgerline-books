@@ -19,6 +19,7 @@ const pref = (code: string, p: Partial<CategoryPreference>): CategoryPreference 
   enabled: true,
   name: null,
   default_business_use_pct: null,
+  removed: false,
   created_at: '2026-11-08T00:00:00Z',
   ...p,
 });
@@ -131,5 +132,14 @@ describe('expense subgroups', () => {
 
   it('lists Taxes and Other last', () => {
     expect(EXPENSE_SUBGROUPS.map((g) => g.id).slice(-2)).toEqual(['taxes', 'other']);
+  });
+});
+
+describe('removed categories', () => {
+  it('leaves a removed system category out of the list', () => {
+    const code = rows.find((c) => c.is_system && !c.is_default && c.code)!.code!;
+    const list = effectiveCategories(rows, [pref(code, { removed: true, enabled: false })]);
+    expect(list.some((c) => c.code === code)).toBe(false);
+    expect(list.length).toBe(rows.length - 1);
   });
 });

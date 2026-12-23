@@ -72,6 +72,15 @@ export class BooksStore {
   readonly categories = computed(() =>
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
   );
+  /** Catalogue and recommended categories this business removed, in case it wants them back. */
+  readonly removedCategories = computed(() => {
+    const gone = new Set(
+      this.categoryPrefs()
+        .filter((p) => p.removed)
+        .map((p) => p.category_id),
+    );
+    return sortCategories(this.categoryRows().filter((c) => gone.has(c.id)));
+  });
   readonly transactions = signal<Transaction[]>([]);
   /** Lines of split transactions. */
   readonly splits = signal<TransactionSplit[]>([]);
@@ -1073,19 +1082,37 @@ export class BooksStore {
     return row;
   }
 
-  /** Deletes the business's own category; one that is in use can only be turned off. */
-  async deleteCategory(c: Category): Promise<void> {
-    if (c.is_system) throw new Error('Standard categories can only be turned off');
+  /**
+   * Deletes the business's own category. One that is in use needs a category of the same kind to
+   * move its transactions, rules and receipts to; then everything reloads.
+   */
+  async deleteCategory(c: Category, moveTo: string | null = null): Promise<void> {
+    if (c.is_system && isRequiredCategory(c)) throw new Error(`${c.name} is always on`);
+    if (!this.isOwner()) throw new Error('Only the owner can delete categories');
     const u = this.categoryUsage(c.id);
-    if (u.transactions || u.rules || u.files)
-      throw new Error(`${c.name} is in use, so turn it off instead`);
-    await this.backend.remove('categories', { id: c.id });
-    this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
+    const used = !!(u.transactions || u.rules || u.files);
+    if (used && !moveTo)
+      throw new Error(`${c.name} is in use. Choose a category to move its items to`);
+    if (c.is_system) {
+      await this.backend.removeCategory(this.requireBusiness().id, c.id, used ? moveTo : null);
+      await this.reload();
+      return;
+    }
+    await this.backend.deleteCategory(c.id, used ? moveTo : null);
+    if (used) await this.reload();
+    else this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
+  }
+
+  /** Brings back a catalogue or recommended category that was removed (it comes back turned off). */
+  async restoreCategory(c: Category): Promise<void> {
+    await this.savePreference(c, { removed: false });
   }
 
   private async savePreference(
     c: Category,
-    patch: Partial<Pick<CategoryPreference, 'enabled' | 'name' | 'default_business_use_pct'>>,
+    patch: Partial<
+      Pick<CategoryPreference, 'enabled' | 'name' | 'default_business_use_pct' | 'removed'>
+    >,
   ): Promise<void> {
     const b = this.requireBusiness();
     const existing = this.categoryPrefs().find((p) => p.category_id === c.id);

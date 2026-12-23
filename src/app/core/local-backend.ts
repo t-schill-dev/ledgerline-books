@@ -88,7 +88,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     retain_until: null,
   }),
   bank_connections: () => ({ last_synced_at: null, last_error: null }),
-  category_preferences: () => ({ name: null, default_business_use_pct: null }),
+  category_preferences: () => ({ name: null, default_business_use_pct: null, removed: false }),
 };
 
 const NO_MFA = 'Demo mode has no login, so there is no two-factor sign-in';
@@ -371,6 +371,66 @@ export class LocalBackend implements Backend {
     this.write(
       'transaction_splits',
       this.read('transaction_splits').filter((r) => r['transaction_id'] !== id),
+    );
+  }
+
+  async deleteCategory(id: string, moveTo: string | null): Promise<void> {
+    const swap = (table: TableName, cols: string[]) =>
+      this.write(
+        table,
+        this.read(table).map((r) => {
+          const next = { ...r };
+          for (const c of cols) if (next[c] === id) next[c] = moveTo;
+          return next;
+        }),
+      );
+    if (moveTo) {
+      swap('transactions', ['category_id', 'suggested_category_id', 'ai_category_id']);
+      swap('transaction_splits', ['category_id']);
+      swap('categorization_rules', ['set_category_id']);
+      swap('files', ['category_id']);
+    }
+    this.write(
+      'categories',
+      this.read('categories').filter((r) => r['id'] !== id),
+    );
+  }
+
+  async removeCategory(businessId: string, id: string, moveTo: string | null): Promise<void> {
+    if (moveTo) {
+      const swap = (table: TableName, cols: string[]) =>
+        this.write(
+          table,
+          this.read(table).map((r) => {
+            const next = { ...r };
+            for (const c of cols) if (next[c] === id) next[c] = moveTo;
+            return next;
+          }),
+        );
+      swap('transactions', ['category_id', 'suggested_category_id', 'ai_category_id']);
+      swap('transaction_splits', ['category_id']);
+      swap('categorization_rules', ['set_category_id']);
+      swap('files', ['category_id']);
+    }
+    const prefs = this.read('category_preferences');
+    const have = prefs.find((p) => p['category_id'] === id);
+    this.write(
+      'category_preferences',
+      have
+        ? prefs.map((p) => (p === have ? { ...p, enabled: false, removed: true } : p))
+        : [
+            ...prefs,
+            {
+              id: crypto.randomUUID(),
+              business_id: businessId,
+              category_id: id,
+              enabled: false,
+              removed: true,
+              name: null,
+              default_business_use_pct: null,
+              created_at: new Date().toISOString(),
+            },
+          ],
     );
   }
 

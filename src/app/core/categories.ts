@@ -22,17 +22,19 @@ export function isRequiredCategory(c: Category): boolean {
  */
 export function effectiveCategories(rows: Category[], prefs: CategoryPreference[]): Category[] {
   const byCategory = new Map(prefs.map((p) => [p.category_id, p]));
-  return rows.map((c) => {
-    if (!c.is_system) return c;
-    const p = byCategory.get(c.id);
-    const on = isRequiredCategory(c) || (p ? p.enabled : c.is_default);
-    return {
-      ...c,
-      is_active: c.is_active && on,
-      name: p?.name?.trim() || c.name,
-      default_business_use_pct: p?.default_business_use_pct ?? c.default_business_use_pct,
-    };
-  });
+  return rows
+    .filter((c) => !(c.is_system && byCategory.get(c.id)?.removed))
+    .map((c) => {
+      if (!c.is_system) return c;
+      const p = byCategory.get(c.id);
+      const on = isRequiredCategory(c) || (p ? p.enabled : c.is_default);
+      return {
+        ...c,
+        is_active: c.is_active && on,
+        name: p?.name?.trim() || c.name,
+        default_business_use_pct: p?.default_business_use_pct ?? c.default_business_use_pct,
+      };
+    });
 }
 
 /**

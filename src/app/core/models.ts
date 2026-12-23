@@ -94,6 +94,8 @@ export interface CategoryPreference {
   /** Display name instead of the standard one; null keeps the standard name. */
   name: string | null;
   default_business_use_pct: number | null;
+  /** Taken out of this business's list (still restorable). */
+  removed: boolean;
   created_at: string;
 }
 
