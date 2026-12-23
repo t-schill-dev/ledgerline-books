@@ -99,18 +99,14 @@ export class Review implements OnInit {
     this.dismissed.update((s) => new Set(s).add(id));
   }
 
-  /** Marks this one and the earlier ones with the same amount as a regular charge. */
+  /** Marks this one and every matching transaction (same account and amount) as recurring. */
   protected async markRecurring(t: Transaction): Promise<void> {
-    const ids = [t.id, ...(this.flags().get(t.id)?.matchIds ?? [])];
     try {
-      for (const id of ids) {
-        const row = this.live().find((x) => x.id === id);
-        if (row && !row.is_recurring) await this.store.setRecurring(id, true);
-      }
-      this.toast.show('Marked as recurring');
+      await this.store.setRecurring(t.id, true);
+      this.toast.show('Marked as recurring, with the matching transactions');
     } catch {
       this.dismiss(t.id);
-      this.toast.show('Marked what it could; a closed month blocks the rest');
+      this.toast.show('Could not mark it; a closed month blocks it');
     }
   }
 

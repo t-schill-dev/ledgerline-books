@@ -466,9 +466,27 @@ export class BooksStore {
     return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
   }
 
-  /** Marks or unmarks a transaction as a regular charge or deposit. */
-  setRecurring(id: string, isRecurring: boolean): Promise<Transaction> {
-    return this.updateTransaction(id, { is_recurring: isRecurring });
+  /** Marks or unmarks a transaction, and every other one with the same account and amount, as a regular charge or deposit. */
+  async setRecurring(id: string, isRecurring: boolean): Promise<Transaction> {
+    const t = await this.updateTransaction(id, { is_recurring: isRecurring });
+    // The rest of the series (same account, same amount) follows. A closed month can't change,
+    // so those rows are left as they are.
+    const series = this.transactions().filter(
+      (x) =>
+        x.id !== id &&
+        !x.deleted_at &&
+        x.account_id === t.account_id &&
+        x.amount === t.amount &&
+        !!x.is_recurring !== isRecurring,
+    );
+    for (const x of series) {
+      try {
+        await this.updateTransaction(x.id, { is_recurring: isRecurring });
+      } catch {
+        // closed or reconciled: skip
+      }
+    }
+    return t;
   }
 
   /** Puts a filed transaction back in the review queue. */
