@@ -1,7 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, model } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../core/books.store';
-import { CategoryGroup, categoryGroup } from '../core/categories';
+import {
+  CategoryGroup,
+  categoryGroup,
+  EXPENSE_SUBGROUPS,
+  expenseSubgroup,
+} from '../core/categories';
 import { RecentCategories } from '../core/recent-categories';
 
 const GROUPS: { kind: CategoryGroup; label: string }[] = [
@@ -92,8 +97,19 @@ export class CategorySelect {
         : prefer === 'transfer'
           ? [transfer, other, income, expense, cogs]
           : [expense, income, cogs, transfer, other];
+    const all = this.store.categories();
     return order
-      .map((g) => ({ ...g, items: cats.filter((c) => categoryGroup(c) === g.kind) }))
+      .flatMap((g) =>
+        g.kind === 'expense'
+          ? EXPENSE_SUBGROUPS.map((sub) => ({
+              kind: `expense:${sub.id}`,
+              label: `Expenses: ${sub.label}`,
+              items: cats.filter(
+                (c) => categoryGroup(c) === 'expense' && expenseSubgroup(c, all) === sub.id,
+              ),
+            }))
+          : [{ ...g, items: cats.filter((c) => categoryGroup(c) === g.kind) }],
+      )
       .filter((g) => g.items.length);
   });
 }
