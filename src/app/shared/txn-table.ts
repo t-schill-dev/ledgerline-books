@@ -48,11 +48,7 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                   <button class="sort-btn" type="button" (click)="sortBy(c.key)">
                     {{ c.label }}
                     <span aria-hidden="true">{{
-                      sortKey() === c.key && sortDir()
-                        ? sortDir() === 'asc'
-                          ? '▲'
-                          : '▼'
-                        : '⇅'
+                      sortKey() === c.key && sortDir() ? (sortDir() === 'asc' ? '▲' : '▼') : '⇅'
                     }}</span>
                   </button>
                 </th>
@@ -97,7 +93,11 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                   }
                 </td>
                 <td class="desc">
-                  {{ t.payee_name || t.description_raw }}<small>{{ t.description_raw }}</small>
+                  {{ t.payee_name || t.description_raw }}
+                  @if (t.is_recurring) {
+                    <span class="pill info">Recurring</span>
+                  }
+                  <small>{{ t.description_raw }}</small>
                 </td>
                 <td class="hide-sm">
                   @if (t.review_status === 'needs_review') {
@@ -136,7 +136,9 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                             class="btn ghost sm"
                             type="button"
                             role="menuitem"
-                            (click)="$event.stopPropagation(); menuFor.set(null); restored.emit(t.id)"
+                            (click)="
+                              $event.stopPropagation(); menuFor.set(null); restored.emit(t.id)
+                            "
                           >
                             Restore
                           </button>
@@ -148,11 +150,26 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                               role="menuitem"
                               [disabled]="store.isLocked(t)"
                               title="Put it back in the Review queue"
-                              (click)="$event.stopPropagation(); menuFor.set(null); sentToReview.emit(t.id)"
+                              (click)="
+                                $event.stopPropagation(); menuFor.set(null); sentToReview.emit(t.id)
+                              "
                             >
                               Send to review
                             </button>
                           }
+                          <button
+                            class="btn ghost sm"
+                            type="button"
+                            role="menuitem"
+                            title="A regular charge or deposit, such as a subscription or rent"
+                            (click)="
+                              $event.stopPropagation();
+                              menuFor.set(null);
+                              recurringChanged.emit({ id: t.id, value: !t.is_recurring })
+                            "
+                          >
+                            {{ t.is_recurring ? 'Not recurring' : 'Mark as recurring' }}
+                          </button>
                           <button
                             class="btn ghost sm"
                             type="button"
@@ -165,7 +182,9 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                                   ? 'Reconciled. Undo the reconciliation to exclude this.'
                                   : 'Hide it from lists and totals. You can restore it later.'
                             "
-                            (click)="$event.stopPropagation(); menuFor.set(null); excluded.emit(t.id)"
+                            (click)="
+                              $event.stopPropagation(); menuFor.set(null); excluded.emit(t.id)
+                            "
                           >
                             Exclude
                           </button>
@@ -215,6 +234,7 @@ export class TxnTable {
   readonly excluded = output<string>();
   readonly sentToReview = output<string>();
   readonly restored = output<string>();
+  readonly recurringChanged = output<{ id: string; value: boolean }>();
   /** True when the list shows excluded transactions (menu offers Restore instead of Exclude). */
   readonly excludedView = input(false);
   protected readonly store = inject(BooksStore);

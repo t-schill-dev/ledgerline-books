@@ -39,7 +39,7 @@ interface PreviewRow extends ImportRow {
   /** Same account and exact amount as an earlier transaction that is not a regular charge. */
   possible: PossibleDuplicate | null;
   /** What the owner chose for a possible duplicate; null = not decided yet (imported, sent to Review). */
-  decision: 'reject' | 'keep' | null;
+  decision: 'reject' | 'keep' | 'recurring' | null;
   /** The account this row will be imported into (defaults to the one chosen in step 1). */
   accountId: string;
 }
@@ -273,9 +273,9 @@ export class ImportDialog implements OnInit {
   }
 
   /** "Duplicate, reject" leaves the row out; "Not a duplicate, keep" imports it as is. */
-  protected decide(line: number, decision: 'reject' | 'keep'): void {
+  protected decide(line: number, decision: 'reject' | 'keep' | 'recurring'): void {
     this.preview.update((rows) =>
-      rows.map((r) => (r.line === line ? { ...r, decision, include: decision === 'keep' } : r)),
+      rows.map((r) => (r.line === line ? { ...r, decision, include: decision !== 'reject' } : r)),
     );
   }
 
@@ -339,6 +339,7 @@ export class ImportDialog implements OnInit {
           source: 'upload' as const,
           import_batch_id: batch.id,
           ...(r.categoryId ? { category_id: r.categoryId } : {}),
+          ...(r.decision === 'recurring' ? { is_recurring: true } : {}),
           // An undecided possible duplicate is imported but waits in Review for a second look.
           review_status:
             r.categoryId && !(r.possible && !r.decision)
