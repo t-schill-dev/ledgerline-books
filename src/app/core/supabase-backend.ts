@@ -12,8 +12,14 @@ export class SupabaseBackend implements Backend {
   readonly mode = 'supabase' as const;
   private readonly db: SupabaseClient;
 
-  constructor(url: string, anonKey: string, client?: SupabaseClient) {
-    this.db = client ?? createClient(url, anonKey);
+  constructor(url: string, anonKey: string, client?: SupabaseClient, schema = '') {
+    this.db =
+      client ??
+      (createClient(
+        url,
+        anonKey,
+        schema ? { db: { schema } } : undefined,
+      ) as unknown as SupabaseClient);
   }
 
   async currentUser(): Promise<AuthUser | null> {

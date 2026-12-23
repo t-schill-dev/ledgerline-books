@@ -11,8 +11,13 @@ PSQL=(psql -v ON_ERROR_STOP=1 -q -h "$DIR" -p 54329 -U postgres -d postgres)
 "${PSQL[@]}" -f tests/stubs.sql
 for f in migrations/*.sql; do "${PSQL[@]}" -f "$f"; done
 "${PSQL[@]}" -f tests/rls_test.sql
+# The QA copy ("test" schema) must be in step with the migrations and work on its own.
+node ../scripts/make-test-schema.mjs --check
+"${PSQL[@]}" -f test-schema/all.sql
+"${PSQL[@]}" -f tests/rls_test_schema_test.sql
 # Feature tests: one self-contained file each (tests/rls_<feature>_test.sql).
 for f in tests/rls_*_test.sql; do
   [ -e "$f" ] || continue
+  [ "$f" = tests/rls_test_schema_test.sql ] && continue
   "${PSQL[@]}" -f "$f"
 done

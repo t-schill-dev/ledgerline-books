@@ -367,7 +367,7 @@ do $$ begin
   assert (select count(*) from public.business_members where business_id = 'aaaaaaaa-0000-0000-0000-000000000005') = 1, 'only the owner is left';
 end $$;
 do $$ begin
-  assert (select count(*) from pg_policies where policyname = 'mfa_required'
+  assert (select count(*) from pg_policies where schemaname = 'public' and policyname = 'mfa_required'
             and tablename in ('reconciliations','client_errors','business_members','business_invites')) = 4,
     'two-step rule covers the later tables';
 end $$;
