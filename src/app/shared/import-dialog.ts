@@ -13,7 +13,10 @@ import { BooksStore } from '../core/books.store';
 import { suggest } from '../core/categorize';
 import {
   ColumnMap,
+  findPossibleDuplicate,
   guessColumns,
+  KnownTxn,
+  PossibleDuplicate,
   ImportRow,
   ParsedCsv,
   parseCsv,
@@ -33,6 +36,10 @@ interface PreviewRow extends ImportRow {
   how: 'rule' | 'past_match' | 'you' | null;
   include: boolean;
   duplicate: boolean;
+  /** Same account and exact amount as an earlier transaction that is not a regular charge. */
+  possible: PossibleDuplicate | null;
+  /** What the owner chose for a possible duplicate; null = not decided yet (imported, sent to Review). */
+  decision: 'reject' | 'keep' | 'recurring' | null;
   /** The account this row will be imported into (defaults to the one chosen in step 1). */
   accountId: string;
 }
@@ -60,6 +67,7 @@ export class ImportDialog implements OnInit {
   protected readonly fileName = signal('');
   private rawText = '';
   private existingKeys = new Set<string>();
+  private knownTxns: KnownTxn[] = [];
   protected readonly csv = signal<ParsedCsv | null>(null);
   protected readonly map = signal<ColumnMap | null>(null);
   protected readonly preview = signal<PreviewRow[]>([]);
@@ -78,6 +86,13 @@ export class ImportDialog implements OnInit {
   protected readonly dupes = computed(() => this.good().filter((r) => r.duplicate).length);
   protected readonly toImport = computed(() =>
     this.good().filter((r) => r.include && !r.duplicate),
+  );
+  /** Rows that look like something already in the books and still need a decision. */
+  protected readonly toCheck = computed(
+    () => this.good().filter((r) => !r.duplicate && r.possible && !r.decision).length,
+  );
+  protected readonly rejected = computed(
+    () => this.good().filter((r) => r.decision === 'reject').length,
   );
   protected readonly accountList = computed(() => this.store.accounts().filter((a) => a.is_active));
   protected readonly matched = computed(
@@ -171,6 +186,7 @@ export class ImportDialog implements OnInit {
         .filter((t) => t.external_id)
         .map((t) => `${t.account_id}|${t.external_id}`),
     );
+    this.knownTxns = this.store.transactions().filter((t) => !t.deleted_at && !t.excluded_at);
     const history = this.store.ledger();
     this.preview.set(
       rows.map((r) => {
@@ -196,6 +212,7 @@ export class ImportDialog implements OnInit {
           how: s?.source ?? null,
           include: !duplicate,
           duplicate,
+          ...this.flag(r, acct, duplicate),
         };
       }),
     );
@@ -215,7 +232,13 @@ export class ImportDialog implements OnInit {
       rows.map((r) => {
         if (r.line !== line) return r;
         const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
-        return { ...r, accountId, duplicate, include: !duplicate };
+        return {
+          ...r,
+          accountId,
+          duplicate,
+          include: !duplicate,
+          ...this.flag(r, accountId, duplicate),
+        };
       }),
     );
   }
@@ -225,8 +248,40 @@ export class ImportDialog implements OnInit {
     this.preview.update((rows) =>
       rows.map((r) => {
         const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
-        return { ...r, accountId, duplicate, include: !duplicate };
+        return {
+          ...r,
+          accountId,
+          duplicate,
+          include: !duplicate,
+          ...this.flag(r, accountId, duplicate),
+        };
       }),
+    );
+  }
+
+  /** Exact twins are handled by the "already imported" rule; the rest are checked by amount. */
+  private flag(
+    r: ImportRow,
+    accountId: string,
+    duplicate: boolean,
+  ): Pick<PreviewRow, 'possible' | 'decision'> {
+    const possible =
+      duplicate || r.error
+        ? null
+        : findPossibleDuplicate({ date: r.date!, amount: r.amount! }, accountId, this.knownTxns);
+    return { possible, decision: null };
+  }
+
+  /** "Duplicate, reject" leaves the row out; "Not a duplicate, keep" imports it as is. */
+  protected decide(line: number, decision: 'reject' | 'keep' | 'recurring'): void {
+    this.preview.update((rows) =>
+      rows.map((r) => (r.line === line ? { ...r, decision, include: decision !== 'reject' } : r)),
+    );
+  }
+
+  protected undecide(line: number): void {
+    this.preview.update((rows) =>
+      rows.map((r) => (r.line === line ? { ...r, decision: null, include: true } : r)),
     );
   }
 
@@ -283,9 +338,13 @@ export class ImportDialog implements OnInit {
           external_id: r.externalId,
           source: 'upload' as const,
           import_batch_id: batch.id,
-          ...(r.categoryId
-            ? { category_id: r.categoryId, review_status: 'reviewed' as const }
-            : {}),
+          ...(r.categoryId ? { category_id: r.categoryId } : {}),
+          ...(r.decision === 'recurring' ? { is_recurring: true } : {}),
+          // An undecided possible duplicate is imported but waits in Review for a second look.
+          review_status:
+            r.categoryId && !(r.possible && !r.decision)
+              ? ('reviewed' as const)
+              : ('needs_review' as const),
         })),
       );
       const waiting = created.filter((t) => t.review_status === 'needs_review').length;
@@ -296,7 +355,7 @@ export class ImportDialog implements OnInit {
       await this.store.updateImport(batch.id, {
         file_id: fileId,
         rows_imported: created.length,
-        rows_duplicate: this.dupes(),
+        rows_duplicate: this.dupes() + this.rejected(),
         status: waiting ? 'needs_review' : 'complete',
       });
       this.toast.show(

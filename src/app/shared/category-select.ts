@@ -1,12 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, model } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../core/books.store';
-import { CategoryKind } from '../core/models';
+import {
+  CategoryGroup,
+  categoryGroup,
+  EXPENSE_SUBGROUPS,
+  expenseSubgroup,
+} from '../core/categories';
+import { RecentCategories } from '../core/recent-categories';
 
-const GROUPS: { kind: CategoryKind; label: string }[] = [
+const GROUPS: { kind: CategoryGroup; label: string }[] = [
   { kind: 'income', label: 'Income' },
   { kind: 'expense', label: 'Expenses' },
   { kind: 'cogs', label: 'Cost of goods sold' },
+  { kind: 'transfer', label: 'Transfer' },
   { kind: 'non_pl', label: 'Not part of profit' },
 ];
 
@@ -19,17 +26,28 @@ const GROUPS: { kind: CategoryKind; label: string }[] = [
     [id]="selectId()"
     [attr.aria-label]="label()"
     [ngModel]="value()"
-    (ngModelChange)="value.set($event)"
+    (ngModelChange)="choose($event)"
   >
     @if (!value()) {
       <option [ngValue]="null">Choose a category</option>
+    }
+    @if (recentItems().length) {
+      <optgroup label="Recent">
+        @for (c of recentItems(); track c.id) {
+          <option [ngValue]="c.id">{{ c.name }}</option>
+        }
+      </optgroup>
     }
     @for (g of groups(); track g.kind) {
       <optgroup [label]="g.label">
         @for (c of g.items; track c.id) {
           <option [ngValue]="c.id">
             {{ c.name
-            }}{{ c.schedule_c_line && g.kind !== 'non_pl' ? ' · line ' + c.schedule_c_line : '' }}
+            }}{{
+              c.schedule_c_line && g.kind !== 'non_pl' && g.kind !== 'transfer'
+                ? ' · line ' + c.schedule_c_line
+                : ''
+            }}
           </option>
         }
       </optgroup>
@@ -42,8 +60,26 @@ export class CategorySelect {
   readonly selectId = input<string | null>(null);
   readonly label = input('Category');
   /** Put income or expense categories first for the sign of the amount. */
-  readonly preferKind = input<'income' | 'expense' | null>(null);
+  readonly preferKind = input<'income' | 'expense' | 'transfer' | null>(null);
+  /** Review only: list the last five categories picked there in a "Recent" group on top. */
+  readonly showRecent = input(false);
   private readonly store = inject(BooksStore);
+  private readonly recent = inject(RecentCategories);
+
+  protected choose(id: string | null): void {
+    this.value.set(id);
+    if (this.showRecent() && id) this.recent.add(id);
+  }
+
+  protected readonly recentItems = computed(() => {
+    if (!this.showRecent()) return [];
+    const byId = new Map(this.store.activeCategories().map((c) => [c.id, c]));
+    return this.recent
+      .ids()
+      .map((id) => byId.get(id))
+      .filter((c) => !!c);
+  });
+
   protected readonly groups = computed(() => {
     // A category that was turned off still shows for the item that already uses it.
     const current = this.value();
@@ -53,10 +89,27 @@ export class CategorySelect {
         .filter((c) => c.id === current && !c.is_active)
         .map((c) => ({ ...c, name: `${c.name} (turned off)` })),
     );
+    const [income, expense, cogs, transfer, other] = GROUPS;
+    const prefer = this.preferKind();
     const order =
-      this.preferKind() === 'income' ? GROUPS : [GROUPS[1], GROUPS[0], GROUPS[2], GROUPS[3]];
+      prefer === 'income'
+        ? GROUPS
+        : prefer === 'transfer'
+          ? [transfer, other, income, expense, cogs]
+          : [expense, income, cogs, transfer, other];
+    const all = this.store.categories();
     return order
-      .map((g) => ({ ...g, items: cats.filter((c) => c.kind === g.kind) }))
+      .flatMap((g) =>
+        g.kind === 'expense'
+          ? EXPENSE_SUBGROUPS.map((sub) => ({
+              kind: `expense:${sub.id}`,
+              label: `Expenses: ${sub.label}`,
+              items: cats.filter(
+                (c) => categoryGroup(c) === 'expense' && expenseSubgroup(c, all) === sub.id,
+              ),
+            }))
+          : [{ ...g, items: cats.filter((c) => categoryGroup(c) === g.kind) }],
+      )
       .filter((g) => g.items.length);
   });
 }

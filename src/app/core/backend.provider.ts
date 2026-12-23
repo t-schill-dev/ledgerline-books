@@ -16,7 +16,12 @@ export function provideBackend(): Provider {
       isGuest()
         ? new LocalBackend(sessionStorage)
         : environment.supabaseUrl && environment.supabaseAnonKey
-          ? new SupabaseBackend(environment.supabaseUrl, environment.supabaseAnonKey)
+          ? new SupabaseBackend(
+              environment.supabaseUrl,
+              environment.supabaseAnonKey,
+              undefined,
+              environment.supabaseSchema,
+            )
           : new LocalBackend(),
   };
 }

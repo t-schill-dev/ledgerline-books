@@ -1,4 +1,14 @@
-import { guessColumns, parseAmount, parseCsv, parseDate, readRows, SAMPLE_CSV } from './csv-import';
+import {
+  findPossibleDuplicate,
+  guessColumns,
+  isRecurring,
+  parseAmount,
+  parseCsv,
+  parseDate,
+  readRows,
+  SAMPLE_CSV,
+  reviewFlag,
+} from './csv-import';
 
 describe('csv import', () => {
   it('parses dates in common bank formats', () => {
@@ -42,5 +52,102 @@ describe('csv import', () => {
       flipSign: false,
     });
     expect(twice[0].externalId).not.toBe(twice[1].externalId);
+  });
+});
+
+describe('possible duplicates', () => {
+  const t = (date: string, amount: number, account = 'a1') => ({
+    account_id: account,
+    txn_date: date,
+    amount,
+    description_raw: 'X',
+    payee_name: null,
+  });
+
+  it('flags the same amount in the same account on any date', () => {
+    const hit = findPossibleDuplicate({ date: '2026-12-20', amount: -46.12 }, 'a1', [
+      t('2026-03-02', -46.12),
+    ]);
+    expect(hit?.date).toBe('2026-03-02');
+  });
+
+  it('ignores other amounts and other accounts', () => {
+    const rows = [t('2026-12-01', -46.13), t('2026-12-01', -46.12, 'a2')];
+    expect(findPossibleDuplicate({ date: '2026-12-20', amount: -46.12 }, 'a1', rows)).toBeNull();
+  });
+
+  it('does not flag a monthly charge', () => {
+    const rows = [t('2026-09-15', -59.99), t('2026-10-15', -59.99)];
+    expect(findPossibleDuplicate({ date: '2026-11-15', amount: -59.99 }, 'a1', rows)).toBeNull();
+  });
+
+  it('still flags two matches that are not on a schedule', () => {
+    const rows = [t('2026-09-15', -59.99), t('2026-10-02', -59.99)];
+    expect(
+      findPossibleDuplicate({ date: '2026-11-15', amount: -59.99 }, 'a1', rows),
+    ).not.toBeNull();
+  });
+
+  it('needs at least two earlier matches to call a charge recurring', () => {
+    expect(isRecurring(['2026-10-15'], '2026-11-15')).toBe(false);
+    expect(isRecurring(['2026-09-15', '2026-10-15'], '2026-11-16')).toBe(true);
+    expect(isRecurring(['2026-10-15', '2026-10-15'], '2026-11-15')).toBe(false);
+  });
+});
+
+describe('recurring marker', () => {
+  it('does not warn when an earlier match is marked recurring', () => {
+    const rows = [
+      {
+        account_id: 'a1',
+        txn_date: '2026-03-02',
+        amount: -20,
+        description_raw: 'GYM',
+        payee_name: null,
+        is_recurring: true,
+      },
+    ];
+    expect(findPossibleDuplicate({ date: '2026-12-20', amount: -20 }, 'a1', rows)).toBeNull();
+  });
+});
+
+describe('reviewFlag', () => {
+  const k = (id: string, date: string, extra: object = {}) => ({
+    id,
+    account_id: 'a',
+    txn_date: date,
+    amount: -500,
+    description_raw: 'Madison Bicycle Shop',
+    payee_name: null,
+    ...extra,
+  });
+  it('calls a monthly repeat recurring', () => {
+    const f = reviewFlag({ id: 'n', date: '2026-12-19', amount: -500 }, 'a', [
+      k('o', '2026-11-19'),
+    ]);
+    expect(f?.kind).toBe('recurring');
+  });
+  it('calls an off-schedule repeat a possible duplicate', () => {
+    const f = reviewFlag({ id: 'n', date: '2026-12-08', amount: -500 }, 'a', [
+      k('o', '2026-11-19'),
+    ]);
+    expect(f?.kind).toBe('duplicate');
+  });
+  it('ignores itself, other accounts and other amounts', () => {
+    expect(
+      reviewFlag({ id: 'n', date: '2026-12-19', amount: -500 }, 'a', [k('n', '2026-11-19')]),
+    ).toBeNull();
+    expect(
+      reviewFlag({ id: 'n', date: '2026-12-19', amount: -500 }, 'b', [k('o', '2026-11-19')]),
+    ).toBeNull();
+    expect(
+      reviewFlag({ id: 'n', date: '2026-12-19', amount: -40 }, 'a', [k('o', '2026-11-19')]),
+    ).toBeNull();
+  });
+  it('treats one the owner marked recurring as recurring', () => {
+    const f = reviewFlag({ id: 'n', date: '2026-12-08', amount: -500 }, 'a', [
+      k('o', '2026-11-19', { is_recurring: true }),
+    ]);
+    expect(f?.kind).toBe('recurring');
   });
 });

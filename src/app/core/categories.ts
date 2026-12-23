@@ -1,5 +1,5 @@
 import { APP_CONFIG } from './app-config';
-import { Category, CategoryPreference } from './models';
+import { Category, CategoryKind, CategoryPreference } from './models';
 
 /** Where a category came from, as the category manager shows it. */
 export type CategorySource = 'recommended' | 'catalogue' | 'custom';
@@ -22,17 +22,19 @@ export function isRequiredCategory(c: Category): boolean {
  */
 export function effectiveCategories(rows: Category[], prefs: CategoryPreference[]): Category[] {
   const byCategory = new Map(prefs.map((p) => [p.category_id, p]));
-  return rows.map((c) => {
-    if (!c.is_system) return c;
-    const p = byCategory.get(c.id);
-    const on = isRequiredCategory(c) || (p ? p.enabled : c.is_default);
-    return {
-      ...c,
-      is_active: c.is_active && on,
-      name: p?.name?.trim() || c.name,
-      default_business_use_pct: p?.default_business_use_pct ?? c.default_business_use_pct,
-    };
-  });
+  return rows
+    .filter((c) => !(c.is_system && byCategory.get(c.id)?.removed))
+    .map((c) => {
+      if (!c.is_system) return c;
+      const p = byCategory.get(c.id);
+      const on = isRequiredCategory(c) || (p ? p.enabled : c.is_default);
+      return {
+        ...c,
+        is_active: c.is_active && on,
+        name: p?.name?.trim() || c.name,
+        default_business_use_pct: p?.default_business_use_pct ?? c.default_business_use_pct,
+      };
+    });
 }
 
 /**
@@ -73,4 +75,83 @@ export function parentChoices(all: Category[]): Category[] {
   return sortCategories(
     all.filter((c) => c.is_system && !c.parent_id && c.code !== 'uncategorized'),
   );
+}
+
+/** Parent groups the app shows. Transfer is carved out of "Not part of profit". */
+export type CategoryGroup = CategoryKind | 'transfer';
+
+/** Categories that only move money around: between accounts, to or from the owner, or loans. */
+export const TRANSFER_CODES: readonly string[] = [
+  'transfer',
+  'owner_contribution',
+  'owner_draw',
+  'loan',
+  'owner_retirement',
+];
+
+export function categoryGroup(c: Pick<Category, 'kind' | 'code'>): CategoryGroup {
+  return c.kind === 'non_pl' && !!c.code && TRANSFER_CODES.includes(c.code) ? 'transfer' : c.kind;
+}
+
+/** Subgroups of the expense list in the category pickers, most used first, Taxes and Other last. */
+export const EXPENSE_SUBGROUPS = [
+  { id: 'office', label: 'Office, supplies and software' },
+  { id: 'travel', label: 'Travel, auto and meals' },
+  { id: 'professional', label: 'Professional services' },
+  { id: 'taxes', label: 'Taxes' },
+  { id: 'other', label: 'Other' },
+] as const;
+export type ExpenseSubgroup = (typeof EXPENSE_SUBGROUPS)[number]['id'];
+
+const SUBGROUP_BY_CODE: Record<string, ExpenseSubgroup> = {
+  office: 'office',
+  supplies: 'office',
+  software: 'office',
+  website_hosting: 'office',
+  phone_internet: 'office',
+  cell_phone: 'office',
+  utilities: 'office',
+  coworking: 'office',
+  postage: 'office',
+  printing: 'office',
+  small_tools: 'office',
+  uniforms: 'office',
+  books_publications: 'office',
+  travel: 'travel',
+  airfare: 'travel',
+  lodging: 'travel',
+  travel_meals: 'travel',
+  meals: 'travel',
+  client_meals: 'travel',
+  entertainment: 'travel',
+  car: 'travel',
+  fuel: 'travel',
+  parking_tolls: 'travel',
+  vehicle_insurance: 'travel',
+  legal: 'professional',
+  attorney: 'professional',
+  bookkeeping: 'professional',
+  contract_labor: 'professional',
+  commissions: 'professional',
+  taxes_licenses: 'taxes',
+  licenses_permits: 'taxes',
+};
+
+/**
+ * Which expense subgroup a category is listed under. A category you added yourself follows the
+ * category it reports under; anything not placed goes to Other.
+ */
+export function expenseSubgroup(
+  c: Pick<Category, 'code' | 'parent_id'> & { subgroup?: ExpenseSubgroup | null },
+  all: Category[],
+): ExpenseSubgroup {
+  if (c.subgroup) return c.subgroup;
+  const byId = new Map(all.map((x) => [x.id, x]));
+  let cur: Pick<Category, 'code' | 'parent_id'> | undefined = c;
+  for (let i = 0; cur && i < 5; i++) {
+    const hit = cur.code ? SUBGROUP_BY_CODE[cur.code] : undefined;
+    if (hit) return hit;
+    cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
+  }
+  return 'other';
 }

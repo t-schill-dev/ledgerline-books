@@ -6,6 +6,8 @@ import { Account } from '../../core/models';
 import { PageHead } from '../../layout/page-head';
 import { AccountForm, accountTypeLabel } from '../../shared/account-form';
 import { ImportDialog } from '../../shared/import-dialog';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -13,7 +15,16 @@ import { TxnTable } from '../../shared/txn-table';
 
 @Component({
   selector: 'app-account-detail',
-  imports: [RouterLink, PageHead, AccountForm, Modal, TxnTable, TxnDrawer, ImportDialog],
+  imports: [
+    RouterLink,
+    FormsModule,
+    PageHead,
+    AccountForm,
+    Modal,
+    TxnTable,
+    TxnDrawer,
+    ImportDialog,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './account-detail.html',
 })
@@ -27,6 +38,17 @@ export class AccountDetail {
     this.store.accounts().find((a) => a.id === this.id()),
   );
   protected readonly editing = signal(false);
+  protected readonly merging = signal(false);
+  protected readonly mergeInto = signal<string | null>(null);
+  protected readonly mergeError = signal('');
+  protected readonly mergeBusy = signal(false);
+  private readonly router = inject(Router);
+  /** Bank-feed accounts this one could be merged into. Only a CSV or manual account can be. */
+  protected readonly mergeTargets = computed(() => {
+    const a = this.account();
+    if (!this.store.isOwner() || !a || a.bank_connection_id) return [];
+    return this.store.accounts().filter((x) => x.id !== a.id && !!x.bank_connection_id);
+  });
   protected readonly open = signal<string | null>(null);
   protected readonly rows = computed(() =>
     this.store.ledger().filter((t) => t.account_id === this.id()),
@@ -56,5 +78,26 @@ export class AccountDetail {
   protected async toggleActive(a: Account): Promise<void> {
     await this.store.updateAccount(a.id, { is_active: !a.is_active });
     this.toast.show(a.is_active ? `${a.name} marked as closed` : `${a.name} reopened`);
+  }
+
+  protected async merge(a: Account): Promise<void> {
+    const into = this.mergeInto();
+    if (!into) return this.mergeError.set('Choose the bank account to merge into.');
+    this.mergeBusy.set(true);
+    this.mergeError.set('');
+    try {
+      const r = await this.store.mergeAccounts(a.id, into);
+      this.merging.set(false);
+      this.toast.show(
+        r.duplicates_removed
+          ? `Merged. ${r.duplicates_removed} duplicate${r.duplicates_removed > 1 ? 's' : ''} removed`
+          : 'Merged',
+      );
+      await this.router.navigate(['/accounts', into]);
+    } catch (e) {
+      this.mergeError.set(e instanceof Error ? e.message : 'Could not merge the accounts');
+    } finally {
+      this.mergeBusy.set(false);
+    }
   }
 }

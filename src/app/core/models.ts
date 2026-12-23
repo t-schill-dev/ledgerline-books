@@ -81,6 +81,8 @@ export interface Category {
   is_default: boolean;
   sort_order: number | null;
   notes: string | null;
+  /** Own categories only: the expense group it is listed under; null follows its parent. */
+  subgroup?: 'office' | 'travel' | 'professional' | 'taxes' | 'other' | null;
 }
 
 /** A business's own settings for a shared system category. */
@@ -92,6 +94,8 @@ export interface CategoryPreference {
   /** Display name instead of the standard one; null keeps the standard name. */
   name: string | null;
   default_business_use_pct: number | null;
+  /** Taken out of this business's list (still restorable). */
+  removed: boolean;
   created_at: string;
 }
 
@@ -128,6 +132,8 @@ export interface Transaction {
   deleted_at: string | null;
   /** Hidden from lists, totals and reports but kept; can be restored. */
   excluded_at?: string | null;
+  /** Marked by the owner as a regular charge or deposit; listed on the Recurring tab. */
+  is_recurring?: boolean;
   created_at: string;
 }
 

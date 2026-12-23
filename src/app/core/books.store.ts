@@ -72,6 +72,15 @@ export class BooksStore {
   readonly categories = computed(() =>
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
   );
+  /** Catalogue and recommended categories this business removed, in case it wants them back. */
+  readonly removedCategories = computed(() => {
+    const gone = new Set(
+      this.categoryPrefs()
+        .filter((p) => p.removed)
+        .map((p) => p.category_id),
+    );
+    return sortCategories(this.categoryRows().filter((c) => gone.has(c.id)));
+  });
   readonly transactions = signal<Transaction[]>([]);
   /** Lines of split transactions. */
   readonly splits = signal<TransactionSplit[]>([]);
@@ -457,6 +466,29 @@ export class BooksStore {
     return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
   }
 
+  /** Marks or unmarks a transaction, and every other one with the same account and amount, as a regular charge or deposit. */
+  async setRecurring(id: string, isRecurring: boolean): Promise<Transaction> {
+    const t = await this.updateTransaction(id, { is_recurring: isRecurring });
+    // The rest of the series (same account, same amount) follows. A closed month can't change,
+    // so those rows are left as they are.
+    const series = this.transactions().filter(
+      (x) =>
+        x.id !== id &&
+        !x.deleted_at &&
+        x.account_id === t.account_id &&
+        x.amount === t.amount &&
+        !!x.is_recurring !== isRecurring,
+    );
+    for (const x of series) {
+      try {
+        await this.updateTransaction(x.id, { is_recurring: isRecurring });
+      } catch {
+        // closed or reconciled: skip
+      }
+    }
+    return t;
+  }
+
   /** Puts a filed transaction back in the review queue. */
   sendToReview(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { review_status: 'needs_review' });
@@ -485,6 +517,17 @@ export class BooksStore {
     if (!biz || !this.isOwner()) throw new Error('Only the owner can reset data');
     await this.backend.resetBusinessData(biz.id, confirmation);
     await this.reload();
+  }
+
+  /** Owner only: folds a CSV or manual account into a bank-feed account, then reloads. */
+  async mergeAccounts(
+    fromId: string,
+    intoId: string,
+  ): Promise<{ moved: number; duplicates_removed: number }> {
+    if (!this.isOwner()) throw new Error('Only the owner can merge accounts');
+    const r = await this.backend.mergeAccounts(fromId, intoId);
+    await this.reload();
+    return r;
   }
 
   restoreTransaction(id: string): Promise<Transaction> {
@@ -1000,7 +1043,7 @@ export class BooksStore {
   async updateCategory(
     c: Category,
     patch: Partial<
-      Pick<Category, 'name' | 'default_business_use_pct' | 'deductible_pct' | 'notes'>
+      Pick<Category, 'name' | 'default_business_use_pct' | 'deductible_pct' | 'notes' | 'subgroup'>
     >,
   ): Promise<void> {
     const oldFolder = this.folderName(c);
@@ -1031,6 +1074,7 @@ export class BooksStore {
     deductible_pct: number;
     default_business_use_pct: number;
     notes: string | null;
+    subgroup?: Category['subgroup'];
   }): Promise<Category> {
     const b = this.requireBusiness();
     const parent = this.categoryRows().find((c) => c.id === input.parent_id);
@@ -1046,6 +1090,7 @@ export class BooksStore {
         deductible_pct: input.deductible_pct,
         default_business_use_pct: input.default_business_use_pct,
         notes: input.notes?.trim() || null,
+        subgroup: input.subgroup ?? null,
         is_system: false,
         is_active: true,
         sort_order: parent.sort_order,
@@ -1055,19 +1100,37 @@ export class BooksStore {
     return row;
   }
 
-  /** Deletes the business's own category; one that is in use can only be turned off. */
-  async deleteCategory(c: Category): Promise<void> {
-    if (c.is_system) throw new Error('Standard categories can only be turned off');
+  /**
+   * Deletes the business's own category. One that is in use needs a category of the same kind to
+   * move its transactions, rules and receipts to; then everything reloads.
+   */
+  async deleteCategory(c: Category, moveTo: string | null = null): Promise<void> {
+    if (c.is_system && isRequiredCategory(c)) throw new Error(`${c.name} is always on`);
+    if (!this.isOwner()) throw new Error('Only the owner can delete categories');
     const u = this.categoryUsage(c.id);
-    if (u.transactions || u.rules || u.files)
-      throw new Error(`${c.name} is in use, so turn it off instead`);
-    await this.backend.remove('categories', { id: c.id });
-    this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
+    const used = !!(u.transactions || u.rules || u.files);
+    if (used && !moveTo)
+      throw new Error(`${c.name} is in use. Choose a category to move its items to`);
+    if (c.is_system) {
+      await this.backend.removeCategory(this.requireBusiness().id, c.id, used ? moveTo : null);
+      await this.reload();
+      return;
+    }
+    await this.backend.deleteCategory(c.id, used ? moveTo : null);
+    if (used) await this.reload();
+    else this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
+  }
+
+  /** Brings back a catalogue or recommended category that was removed (it comes back turned off). */
+  async restoreCategory(c: Category): Promise<void> {
+    await this.savePreference(c, { removed: false });
   }
 
   private async savePreference(
     c: Category,
-    patch: Partial<Pick<CategoryPreference, 'enabled' | 'name' | 'default_business_use_pct'>>,
+    patch: Partial<
+      Pick<CategoryPreference, 'enabled' | 'name' | 'default_business_use_pct' | 'removed'>
+    >,
   ): Promise<void> {
     const b = this.requireBusiness();
     const existing = this.categoryPrefs().find((p) => p.category_id === c.id);

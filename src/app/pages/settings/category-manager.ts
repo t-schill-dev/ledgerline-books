@@ -2,21 +2,24 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
 import {
+  CategoryGroup,
+  categoryGroup,
   CategorySource,
   categorySource,
   isRequiredCategory,
   sortCategories,
 } from '../../core/categories';
-import { Category, CategoryKind } from '../../core/models';
+import { Category } from '../../core/models';
 import { Toast } from '../../shared/toast.service';
 import { CategoryDialog } from './category-dialog';
 
 type Show = 'on' | 'off' | 'catalogue' | 'custom' | 'all';
 
-const KINDS: { kind: CategoryKind; label: string }[] = [
+const KINDS: { kind: CategoryGroup; label: string }[] = [
   { kind: 'income', label: 'Income' },
   { kind: 'cogs', label: 'Cost of goods sold' },
   { kind: 'expense', label: 'Expenses' },
+  { kind: 'transfer', label: 'Transfer' },
   { kind: 'non_pl', label: 'Not part of profit' },
 ];
 
@@ -63,6 +66,17 @@ const SOURCE: Record<CategorySource, [string, string]> = {
         (ngModelChange)="query.set($event)"
       />
     </div>
+    @if (store.removedCategories().length) {
+      <details style="margin:0 0 12px">
+        <summary>Removed ({{ store.removedCategories().length }})</summary>
+        @for (c of store.removedCategories(); track c.id) {
+          <div class="row" style="justify-content:space-between;padding:4px 0">
+            <span>{{ c.name }}</span>
+            <button class="btn sm" type="button" (click)="restore(c)">Restore</button>
+          </div>
+        }
+      </details>
+    }
     @for (g of groups(); track g.kind) {
       <button
         type="button"
@@ -114,7 +128,23 @@ const SOURCE: Record<CategorySource, [string, string]> = {
                   <td class="amt num hide-sm">{{ c.deductible_pct }}%</td>
                   <td class="amt num hide-sm">{{ c.default_business_use_pct }}%</td>
                   <td class="amt">
-                    <button class="btn sm" type="button" (click)="editing.set(c)">Edit</button>
+                    <button
+                      class="btn sm"
+                      type="button"
+                      (click)="deleting.set(false); editing.set(c)"
+                    >
+                      Edit
+                    </button>
+                    @if (!required(c)) {
+                      <button
+                        class="btn sm"
+                        type="button"
+                        style="color:var(--expense)"
+                        (click)="deleting.set(true); editing.set(c)"
+                      >
+                        Delete
+                      </button>
+                    }
                   </td>
                 </tr>
               }
@@ -126,7 +156,11 @@ const SOURCE: Record<CategorySource, [string, string]> = {
       <div class="empty">No categories match.</div>
     }
     @if (editing()) {
-      <app-category-dialog [category]="editCategory()" (closed)="editing.set(null)" />
+      <app-category-dialog
+        [category]="editCategory()"
+        [startDelete]="deleting()"
+        (closed)="editing.set(null)"
+      />
     }`,
   styles: `
     .cat-group {
@@ -195,12 +229,13 @@ export class CategoryManager {
   protected readonly query = signal('');
   protected readonly busy = signal<string | null>(null);
   protected readonly editing = signal<Category | 'new' | null>(null);
+  protected readonly deleting = signal(false);
   protected readonly required = isRequiredCategory;
 
   /** Groups the owner opened; all start closed. */
-  private readonly opened = signal<ReadonlySet<CategoryKind>>(new Set());
+  private readonly opened = signal<ReadonlySet<CategoryGroup>>(new Set());
 
-  protected flip(kind: CategoryKind): void {
+  protected flip(kind: CategoryGroup): void {
     this.opened.update((s) => {
       const next = new Set(s);
       if (!next.delete(kind)) next.add(kind);
@@ -227,10 +262,10 @@ export class CategoryManager {
     const opened = this.opened();
     const all = this.store.categories().filter((c) => c.code !== 'uncategorized');
     return KINDS.map((k) => {
-      const ofKind = all.filter((c) => c.kind === k.kind);
+      const ofKind = all.filter((c) => categoryGroup(c) === k.kind);
       return {
         ...k,
-        items: list.filter((c) => c.kind === k.kind),
+        items: list.filter((c) => categoryGroup(c) === k.kind),
         open: !!q || opened.has(k.kind),
         on: ofKind.filter((c) => c.is_active).length,
         total: ofKind.length,
@@ -245,6 +280,15 @@ export class CategoryManager {
   protected editCategory(): Category | null {
     const e = this.editing();
     return e === 'new' ? null : e;
+  }
+
+  protected async restore(c: Category): Promise<void> {
+    try {
+      await this.store.restoreCategory(c);
+      this.toast.show(`${c.name} restored, turned off`);
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Could not restore the category');
+    }
   }
 
   protected async toggle(c: Category, box: HTMLInputElement): Promise<void> {

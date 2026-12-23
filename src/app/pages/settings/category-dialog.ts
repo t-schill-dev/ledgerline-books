@@ -10,7 +10,14 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
-import { categoryNameProblem, parentChoices } from '../../core/categories';
+import {
+  categoryNameProblem,
+  EXPENSE_SUBGROUPS,
+  ExpenseSubgroup,
+  parentChoices,
+  isRequiredCategory,
+  sortCategories,
+} from '../../core/categories';
 import { Category } from '../../core/models';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
@@ -50,6 +57,17 @@ const KIND_LABEL: Record<Category['kind'], string> = {
             <option [ngValue]="p.id">
               {{ p.name }}{{ p.schedule_c_line ? ' · ' + lineLabel(p) : '' }}
             </option>
+          }
+        </select>
+      </div>
+    }
+    @if (custom() && isExpense()) {
+      <div class="field">
+        <label for="cGroup">Show in dropdowns under</label>
+        <select id="cGroup" [ngModel]="subgroup()" (ngModelChange)="subgroup.set($event)">
+          <option [ngValue]="null">Same group as the category it reports under</option>
+          @for (g of subgroups; track g.id) {
+            <option [ngValue]="g.id">{{ g.label }}</option>
           }
         </select>
       </div>
@@ -98,11 +116,28 @@ const KIND_LABEL: Record<Category['kind'], string> = {
     @if (usage()) {
       <p class="sub" style="margin:0">{{ usage() }}</p>
     }
+    @if (confirming() && !moving()) {
+      <p class="err" style="margin:0">
+        {{ category()?.is_system ? 'Remove' : 'Delete' }} “{{ category()?.name }}”? Nothing uses
+        it.{{ category()?.is_system ? ' You can bring it back from the Removed list.' : '' }}
+      </p>
+    }
+    @if (moving()) {
+      <div class="field">
+        <label for="cMove">Move everything that uses it to</label>
+        <select id="cMove" [ngModel]="moveTo()" (ngModelChange)="moveTo.set($event)">
+          <option [ngValue]="null">Choose a {{ kindLabel() }} category</option>
+          @for (m of moveTargets(); track m.id) {
+            <option [ngValue]="m.id">{{ m.name }}</option>
+          }
+        </select>
+      </div>
+    }
     @if (error()) {
       <div class="err">{{ error() }}</div>
     }
     <div class="row" style="justify-content:space-between">
-      @if (category() && custom()) {
+      @if (canDelete()) {
         <button
           class="btn"
           type="button"
@@ -110,7 +145,7 @@ const KIND_LABEL: Record<Category['kind'], string> = {
           [disabled]="busy()"
           (click)="remove()"
         >
-          Delete
+          {{ moving() ? 'Delete and move' : confirming() ? 'Yes, delete' : 'Delete' }}
         </button>
       } @else if (category() && renamed()) {
         <button class="btn ghost" type="button" (click)="name.set(base()!.name)">
@@ -131,6 +166,8 @@ const KIND_LABEL: Record<Category['kind'], string> = {
 export class CategoryDialog implements OnInit {
   /** The category to edit; null adds a new one. */
   readonly category = input<Category | null>(null);
+  /** Open straight into the delete step. */
+  readonly startDelete = input(false);
   readonly closed = output<void>();
   private readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
@@ -140,10 +177,35 @@ export class CategoryDialog implements OnInit {
   protected readonly deductible = signal<number | null>(100);
   protected readonly businessUse = signal<number | null>(100);
   protected readonly notes = signal('');
+  protected readonly moving = signal(false);
+  /** The owner pressed Delete and has not yet confirmed. */
+  protected readonly confirming = signal(false);
+  protected readonly moveTo = signal<string | null>(null);
+  protected readonly subgroup = signal<ExpenseSubgroup | null>(null);
+  protected readonly subgroups = EXPENSE_SUBGROUPS;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
   protected readonly parents = computed(() => parentChoices(this.store.categories()));
+  protected readonly kindLabel = computed(() =>
+    KIND_LABEL[this.category()?.kind ?? 'expense'].toLowerCase(),
+  );
+  /** Categories this one's items can move to: same kind, on, not itself. */
+  protected readonly moveTargets = computed(() => {
+    const c = this.category();
+    if (!c) return [];
+    return sortCategories(
+      this.store.categories().filter((x) => x.id !== c.id && x.kind === c.kind && x.is_active),
+    );
+  });
+  protected readonly isExpense = computed(() => {
+    const c = this.category() ?? this.parents().find((p) => p.id === this.parentId());
+    return c?.kind === 'expense';
+  });
+  protected readonly canDelete = computed(() => {
+    const c = this.category();
+    return !!c && !(c.is_system && isRequiredCategory(c));
+  });
   protected readonly custom = computed(() => !this.category()?.is_system);
   /** The stored row of a standard category, with its standard name. */
   protected readonly base = computed(() => {
@@ -192,6 +254,8 @@ export class CategoryDialog implements OnInit {
     this.deductible.set(c.deductible_pct);
     this.businessUse.set(c.default_business_use_pct);
     this.notes.set(c.notes ?? '');
+    this.subgroup.set(c.subgroup ?? null);
+    if (this.startDelete() && !(c.is_system && isRequiredCategory(c))) this.askToDelete(c);
   }
 
   protected lineLabel(c: Category): string {
@@ -225,7 +289,11 @@ export class CategoryDialog implements OnInit {
           name,
           default_business_use_pct: Number(this.businessUse()),
           ...(this.custom()
-            ? { deductible_pct: Number(this.deductible()), notes: this.notes().trim() || null }
+            ? {
+                deductible_pct: Number(this.deductible()),
+                notes: this.notes().trim() || null,
+                subgroup: this.isExpense() ? this.subgroup() : null,
+              }
             : {}),
         });
         this.toast.show(`${name} saved`);
@@ -236,6 +304,7 @@ export class CategoryDialog implements OnInit {
           deductible_pct: Number(this.deductible()),
           default_business_use_pct: Number(this.businessUse()),
           notes: this.notes(),
+          subgroup: this.isExpense() ? this.subgroup() : null,
         });
         this.toast.show(`${name} added`);
       }
@@ -247,12 +316,25 @@ export class CategoryDialog implements OnInit {
     }
   }
 
+  /** First step of a delete: show what will happen and wait for the owner to confirm. */
+  private askToDelete(c: Category): void {
+    const u = this.store.categoryUsage(c.id);
+    // In use: ask where its items should go before anything is deleted.
+    this.moving.set(!!(u.transactions || u.rules || u.files));
+    this.confirming.set(true);
+    this.error.set('');
+  }
+
   protected async remove(): Promise<void> {
     const c = this.category();
     if (!c) return;
+    if (!this.confirming()) return this.askToDelete(c);
+    const u = this.store.categoryUsage(c.id);
+    const used = !!(u.transactions || u.rules || u.files);
+    if (used && !this.moveTo()) return this.error.set('Choose the category to move its items to.');
     this.busy.set(true);
     try {
-      await this.store.deleteCategory(c);
+      await this.store.deleteCategory(c, this.moveTo());
       this.toast.show(`${c.name} deleted`);
       this.closed.emit();
     } catch (e) {

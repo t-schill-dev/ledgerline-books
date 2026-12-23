@@ -19,18 +19,26 @@
 
 <div class="grid g-kpi">
   <div class="panel kpi">
-    <span class="lbl">Income</span><span class="val pos">{{ money0(totals().income) }}</span>
+    <span class="lbl">Income</span><span class="val pos">{{ money0(totals().incomeIn) }}</span>
     <span class="note"
-      >{{ totals().deposits }} {{ totals().deposits === 1 ? 'deposit' : 'deposits' }}</span
+      >{{ totals().deposits }} {{ totals().deposits === 1 ? 'deposit' : 'deposits' }}
+      @if (totals().incomeBack) {
+        · {{ money0(totals().incomeBack) }} taken back (refunds or negative entries)
+      }
+    </span>
+  </div>
+  <div class="panel kpi">
+    <span class="lbl">Expenses</span><span class="val neg">{{ money0(totals().expensesOut) }}</span>
+    <span class="note">
+      @if (totals().expensesBack) {
+        {{ money0(totals().expensesBack) }} refunded ·
+      }
+      Deductible {{ money0(totals().deductible) }} after meals and mixed use</span
     >
   </div>
   <div class="panel kpi">
-    <span class="lbl">Expenses</span><span class="val neg">{{ money0(totals().expenses) }}</span>
-    <span class="note">Deductible {{ money0(totals().deductible) }} after meals and mixed use</span>
-  </div>
-  <div class="panel kpi">
     <span class="lbl">Net profit</span><span class="val">{{ money0(totals().profit) }}</span>
-    <span class="note">Schedule C line 31, estimated</span>
+    <span class="note">Income minus deductible expenses, Schedule C line 31, estimated</span>
   </div>
   <div class="panel kpi">
     <span class="lbl">Cash on hand</span><span class="val">{{ money0(cash()) }}</span>
