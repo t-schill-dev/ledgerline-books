@@ -244,6 +244,14 @@ export class SupabaseBackend implements Backend {
     if (error) throw new Error(error.message);
   }
 
+  async deleteCategory(id: string, moveTo: string | null): Promise<void> {
+    const { error } = await this.db.rpc('delete_category', {
+      p_category: id,
+      p_move_to: moveTo,
+    });
+    if (error) throw asError(error);
+  }
+
   async mergeAccounts(
     fromId: string,
     intoId: string,

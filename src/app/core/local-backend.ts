@@ -374,6 +374,28 @@ export class LocalBackend implements Backend {
     );
   }
 
+  async deleteCategory(id: string, moveTo: string | null): Promise<void> {
+    const swap = (table: TableName, cols: string[]) =>
+      this.write(
+        table,
+        this.read(table).map((r) => {
+          const next = { ...r };
+          for (const c of cols) if (next[c] === id) next[c] = moveTo;
+          return next;
+        }),
+      );
+    if (moveTo) {
+      swap('transactions', ['category_id', 'suggested_category_id', 'ai_category_id']);
+      swap('transaction_splits', ['category_id']);
+      swap('categorization_rules', ['set_category_id']);
+      swap('files', ['category_id']);
+    }
+    this.write(
+      'categories',
+      this.read('categories').filter((r) => r['id'] !== id),
+    );
+  }
+
   async mergeAccounts(): Promise<{ moved: number; duplicates_removed: number }> {
     throw new Error('Merging accounts needs a bank feed, which the demo does not have.');
   }

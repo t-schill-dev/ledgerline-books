@@ -117,7 +117,23 @@ const SOURCE: Record<CategorySource, [string, string]> = {
                   <td class="amt num hide-sm">{{ c.deductible_pct }}%</td>
                   <td class="amt num hide-sm">{{ c.default_business_use_pct }}%</td>
                   <td class="amt">
-                    <button class="btn sm" type="button" (click)="editing.set(c)">Edit</button>
+                    <button
+                      class="btn sm"
+                      type="button"
+                      (click)="deleting.set(false); editing.set(c)"
+                    >
+                      Edit
+                    </button>
+                    @if (!c.is_system) {
+                      <button
+                        class="btn sm"
+                        type="button"
+                        style="color:var(--expense)"
+                        (click)="deleting.set(true); editing.set(c)"
+                      >
+                        Delete
+                      </button>
+                    }
                   </td>
                 </tr>
               }
@@ -129,7 +145,11 @@ const SOURCE: Record<CategorySource, [string, string]> = {
       <div class="empty">No categories match.</div>
     }
     @if (editing()) {
-      <app-category-dialog [category]="editCategory()" (closed)="editing.set(null)" />
+      <app-category-dialog
+        [category]="editCategory()"
+        [startDelete]="deleting()"
+        (closed)="editing.set(null)"
+      />
     }`,
   styles: `
     .cat-group {
@@ -198,6 +218,7 @@ export class CategoryManager {
   protected readonly query = signal('');
   protected readonly busy = signal<string | null>(null);
   protected readonly editing = signal<Category | 'new' | null>(null);
+  protected readonly deleting = signal(false);
   protected readonly required = isRequiredCategory;
 
   /** Groups the owner opened; all start closed. */

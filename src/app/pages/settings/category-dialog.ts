@@ -15,6 +15,7 @@ import {
   EXPENSE_SUBGROUPS,
   ExpenseSubgroup,
   parentChoices,
+  sortCategories,
 } from '../../core/categories';
 import { Category } from '../../core/models';
 import { Modal } from '../../shared/modal';
@@ -114,6 +115,17 @@ const KIND_LABEL: Record<Category['kind'], string> = {
     @if (usage()) {
       <p class="sub" style="margin:0">{{ usage() }}</p>
     }
+    @if (moving()) {
+      <div class="field">
+        <label for="cMove">Move everything that uses it to</label>
+        <select id="cMove" [ngModel]="moveTo()" (ngModelChange)="moveTo.set($event)">
+          <option [ngValue]="null">Choose a {{ kindLabel() }} category</option>
+          @for (m of moveTargets(); track m.id) {
+            <option [ngValue]="m.id">{{ m.name }}</option>
+          }
+        </select>
+      </div>
+    }
     @if (error()) {
       <div class="err">{{ error() }}</div>
     }
@@ -126,7 +138,7 @@ const KIND_LABEL: Record<Category['kind'], string> = {
           [disabled]="busy()"
           (click)="remove()"
         >
-          Delete
+          {{ moving() ? 'Delete and move' : 'Delete' }}
         </button>
       } @else if (category() && renamed()) {
         <button class="btn ghost" type="button" (click)="name.set(base()!.name)">
@@ -147,6 +159,8 @@ const KIND_LABEL: Record<Category['kind'], string> = {
 export class CategoryDialog implements OnInit {
   /** The category to edit; null adds a new one. */
   readonly category = input<Category | null>(null);
+  /** Open straight into the delete step. */
+  readonly startDelete = input(false);
   readonly closed = output<void>();
   private readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
@@ -156,12 +170,25 @@ export class CategoryDialog implements OnInit {
   protected readonly deductible = signal<number | null>(100);
   protected readonly businessUse = signal<number | null>(100);
   protected readonly notes = signal('');
+  protected readonly moving = signal(false);
+  protected readonly moveTo = signal<string | null>(null);
   protected readonly subgroup = signal<ExpenseSubgroup | null>(null);
   protected readonly subgroups = EXPENSE_SUBGROUPS;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
   protected readonly parents = computed(() => parentChoices(this.store.categories()));
+  protected readonly kindLabel = computed(() =>
+    KIND_LABEL[this.category()?.kind ?? 'expense'].toLowerCase(),
+  );
+  /** Categories this one's items can move to: same kind, on, not itself. */
+  protected readonly moveTargets = computed(() => {
+    const c = this.category();
+    if (!c) return [];
+    return sortCategories(
+      this.store.categories().filter((x) => x.id !== c.id && x.kind === c.kind && x.is_active),
+    );
+  });
   protected readonly isExpense = computed(() => {
     const c = this.category() ?? this.parents().find((p) => p.id === this.parentId());
     return c?.kind === 'expense';
@@ -215,6 +242,7 @@ export class CategoryDialog implements OnInit {
     this.businessUse.set(c.default_business_use_pct);
     this.notes.set(c.notes ?? '');
     this.subgroup.set(c.subgroup ?? null);
+    if (this.startDelete() && !c.is_system) void this.remove();
   }
 
   protected lineLabel(c: Category): string {
@@ -278,9 +306,18 @@ export class CategoryDialog implements OnInit {
   protected async remove(): Promise<void> {
     const c = this.category();
     if (!c) return;
+    const u = this.store.categoryUsage(c.id);
+    const used = !!(u.transactions || u.rules || u.files);
+    if (used && !this.moving()) {
+      // In use: ask where its items should go before anything is deleted.
+      this.moving.set(true);
+      this.error.set('');
+      return;
+    }
+    if (used && !this.moveTo()) return this.error.set('Choose the category to move its items to.');
     this.busy.set(true);
     try {
-      await this.store.deleteCategory(c);
+      await this.store.deleteCategory(c, this.moveTo());
       this.toast.show(`${c.name} deleted`);
       this.closed.emit();
     } catch (e) {

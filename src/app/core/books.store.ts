@@ -1073,14 +1073,20 @@ export class BooksStore {
     return row;
   }
 
-  /** Deletes the business's own category; one that is in use can only be turned off. */
-  async deleteCategory(c: Category): Promise<void> {
+  /**
+   * Deletes the business's own category. One that is in use needs a category of the same kind to
+   * move its transactions, rules and receipts to; then everything reloads.
+   */
+  async deleteCategory(c: Category, moveTo: string | null = null): Promise<void> {
     if (c.is_system) throw new Error('Standard categories can only be turned off');
+    if (!this.isOwner()) throw new Error('Only the owner can delete categories');
     const u = this.categoryUsage(c.id);
-    if (u.transactions || u.rules || u.files)
-      throw new Error(`${c.name} is in use, so turn it off instead`);
-    await this.backend.remove('categories', { id: c.id });
-    this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
+    const used = !!(u.transactions || u.rules || u.files);
+    if (used && !moveTo)
+      throw new Error(`${c.name} is in use. Choose a category to move its items to`);
+    await this.backend.deleteCategory(c.id, used ? moveTo : null);
+    if (used) await this.reload();
+    else this.categoryRows.update((l) => l.filter((x) => x.id !== c.id));
   }
 
   private async savePreference(
