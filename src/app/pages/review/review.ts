@@ -63,7 +63,19 @@ export class Review implements OnInit {
       const k = flags.get(t.id)?.kind;
       return k === 'duplicate' ? 0 : k === 'recurring' ? 1 : 2;
     };
-    const sorted = [...this.items()].sort((a, b) => rank(a) - rank(b));
+    const by = this.sortBy();
+    const name = (t: Transaction) => (t.payee_name || t.description_raw || '').toLowerCase();
+    const within = (a: Transaction, b: Transaction) =>
+      by === 'name'
+        ? name(a).localeCompare(name(b)) || a.amount - b.amount
+        : by === 'amount_desc'
+          ? Math.abs(b.amount) - Math.abs(a.amount)
+          : by === 'amount_asc'
+            ? Math.abs(a.amount) - Math.abs(b.amount)
+            : by === 'date_asc'
+              ? a.txn_date.localeCompare(b.txn_date)
+              : 0;
+    const sorted = [...this.items()].sort((a, b) => rank(a) - rank(b) || within(a, b));
     const heads = ['Possible duplicates', 'Possible recurring', 'Everything else'];
     const hasFlags = sorted.some((t) => rank(t) < 2);
     return sorted.map((t, i) => ({
@@ -72,6 +84,15 @@ export class Review implements OnInit {
       heading: hasFlags && (i === 0 || rank(sorted[i - 1]) !== rank(t)) ? heads[rank(t)] : null,
     }));
   });
+
+  /** How rows are ordered inside each group. */
+  protected readonly sortBy = signal<
+    'default' | 'name' | 'amount_desc' | 'amount_asc' | 'date_asc'
+  >('default');
+
+  protected setSort(v: string): void {
+    this.sortBy.set(v as ReturnType<typeof this.sortBy>);
+  }
 
   protected dismiss(id: string): void {
     this.dismissed.update((s) => new Set(s).add(id));
@@ -147,7 +168,9 @@ export class Review implements OnInit {
       this.toast.show('Choose a category first');
       return Promise.resolve();
     }
-    return this.bulk('Filed', (t) => this.store.accept(t, id));
+    return this.bulk('Filed', (t) => this.store.accept(t, id)).then(() =>
+      this.store.suggestForNew().then(() => undefined),
+    );
   }
 
   protected bulkAccount(accountId: string): Promise<void> {
@@ -185,6 +208,7 @@ export class Review implements OnInit {
     const id = this.pick(t);
     if (!id) return this.toast.show('Choose a category first');
     await this.store.accept(t, id);
+    await this.store.suggestForNew();
     this.toast.show(`Filed as ${this.store.categoryName(id)}`);
   }
 
@@ -192,6 +216,7 @@ export class Review implements OnInit {
   protected async useAi(t: Transaction): Promise<void> {
     if (!t.ai_category_id) return;
     await this.store.accept(t, t.ai_category_id);
+    await this.store.suggestForNew();
     this.toast.show(`Filed as ${this.store.categoryName(t.ai_category_id)}`);
   }
 
@@ -219,6 +244,7 @@ export class Review implements OnInit {
   protected async acceptAll(): Promise<void> {
     const ready = this.items().filter((t) => this.pick(t));
     for (const t of ready) await this.store.accept(t, this.pick(t));
+    await this.store.suggestForNew();
     const left = this.count();
     this.toast.show(`Accepted ${ready.length}${left ? ` · ${left} still need a category` : ''}`);
   }
