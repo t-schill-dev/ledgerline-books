@@ -119,13 +119,24 @@ export function taxParams(
 }
 
 export interface YearTotals {
+  /** Income net of refunds and other negative entries in income categories (feeds profit). */
   income: number;
+  /** Expenses net of refunds (feeds profit). */
   expenses: number;
+  /** Money in: the positive entries in income categories. */
+  incomeIn: number;
+  /** Negative entries in income categories (refunds, reversals), as a positive amount. */
+  incomeBack: number;
+  /** Money out: the negative entries in expense categories, as a positive amount. */
+  expensesOut: number;
+  /** Positive entries in expense categories (refunds, reimbursements). */
+  expensesBack: number;
   /** Expenses after the meals limit and business-use percentages. */
   deductible: number;
   profit: number;
   estimatedPaid: number;
   deposits: number;
+  /** Money in and money out by month (refunds are not netted in). */
   byMonth: { income: number; expenses: number }[];
   byCategory: { category: Category; amount: number; deductible: number }[];
   /** Waiting in Review, so not counted yet. */
@@ -157,6 +168,10 @@ export function yearTotals(
   const out: YearTotals = {
     income: 0,
     expenses: 0,
+    incomeIn: 0,
+    incomeBack: 0,
+    expensesOut: 0,
+    expensesBack: 0,
     deductible: 0,
     profit: 0,
     estimatedPaid: 0,
@@ -181,13 +196,19 @@ export function yearTotals(
     // Schedule B interest is not business income on Schedule C.
     if (PL_INCOME.has(c.kind) && c.code !== 'interest_income') {
       out.income += t.amount;
-      out.byMonth[m].income += t.amount;
-      if (t.amount > 0) out.deposits++;
+      if (t.amount > 0) {
+        out.incomeIn += t.amount;
+        out.byMonth[m].income += t.amount;
+        out.deposits++;
+      } else out.incomeBack += -t.amount;
     } else if (PL_EXPENSE.has(c.kind)) {
       const d = deductibleAmount(t, c);
       out.expenses += -t.amount;
       out.deductible += d;
-      out.byMonth[m].expenses += -t.amount;
+      if (t.amount < 0) {
+        out.expensesOut += -t.amount;
+        out.byMonth[m].expenses += -t.amount;
+      } else out.expensesBack += t.amount;
       const row = cats.get(c.id) ?? { category: c, amount: 0, deductible: 0 };
       row.amount += -t.amount;
       row.deductible += d;
