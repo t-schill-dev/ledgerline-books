@@ -3,11 +3,13 @@
     Export CSV
   </button>
   <button class="btn" type="button" (click)="importing.set(true)">Import CSV</button>
-  <button class="btn primary" type="button" (click)="adding.set(true)">
-    Add {{ kind() === 'income' ? 'income' : 'expense' }}
-  </button>
+  @if (kind() !== 'transfer') {
+    <button class="btn primary" type="button" (click)="adding.set(true)">
+      Add {{ addKind() }}
+    </button>
+  }
 </app-page-head>
-<nav class="row" aria-label="Transaction type" style="gap:8px;margin-bottom:12px">
+<nav class="row" aria-label="Transaction type" style="gap: 8px; margin-bottom: 12px">
   <a
     class="btn"
     [class.primary]="kind() === 'income'"
@@ -21,6 +23,13 @@
     routerLink="/transactions/expenses"
     [attr.aria-current]="kind() === 'expense' ? 'page' : null"
     >Expenses</a
+  >
+  <a
+    class="btn"
+    [class.primary]="kind() === 'transfer'"
+    routerLink="/transactions/transfers"
+    [attr.aria-current]="kind() === 'transfer' ? 'page' : null"
+    >Transfer</a
   >
 </nav>
 <div class="panel">
@@ -58,7 +67,7 @@
         <option [value]="a.id">{{ a.name }}</option>
       }
     </select>
-    <label style="display:flex;gap:6px;align-items:center">
+    <label style="display: flex; gap: 6px; align-items: center">
       <input
         type="checkbox"
         [ngModel]="showExcluded()"
@@ -92,7 +101,7 @@
   <app-txn-drawer [txnId]="id" (closed)="open.set(null)" />
 }
 @if (adding()) {
-  <app-add-txn-dialog [kind]="kind()" (closed)="adding.set(false)" />
+  <app-add-txn-dialog [kind]="addKind()" (closed)="adding.set(false)" />
 }
 @if (importing()) {
   <app-import-dialog (closed)="importing.set(false)" />

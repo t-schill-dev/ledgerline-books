@@ -8,6 +8,8 @@ const PATHS: Record<string, string> = {
     '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   income: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   expenses: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  transactions: '<path d="M4 8h14M14 4l4 4-4 4"/><path d="M20 16H6M10 12l-4 4 4 4"/>',
+  transfer: '<path d="M7 7h13M16 3l4 4-4 4"/><path d="M17 17H4M8 13l-4 4 4 4"/>',
   accounts: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
   files:
     '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
