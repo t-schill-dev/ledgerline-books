@@ -31,6 +31,7 @@
         <b>{{ selCount() }} selected</b>
         <app-category-select
           label="Category for selected"
+          [showRecent]="true"
           [value]="bulkCategory()"
           (valueChange)="bulkCategory.set($event)"
         />
@@ -126,6 +127,7 @@
       </div>
       <div class="review-actions">
         <app-category-select
+          [showRecent]="true"
           [label]="'Category for ' + (t.payee_name || t.description_raw)"
           [preferKind]="t.amount > 0 ? 'income' : 'expense'"
           [value]="pick(t)"
