@@ -374,6 +374,49 @@ export class LocalBackend implements Backend {
     );
   }
 
+  async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
+    if (confirmation !== 'RESET DATA') throw new Error('Type RESET DATA to confirm');
+    const closed = this.business(businessId)['books_closed_through'] as string | null;
+    if (closed)
+      throw new Error(
+        `Books are closed through ${closed}. Reopen the closed months before resetting`,
+      );
+    const mine = (r: Row) => r['business_id'] === businessId;
+    const txnIds = new Set(
+      this.read('transactions')
+        .filter(mine)
+        .map((t) => t['id']),
+    );
+    const accountIds = new Set(
+      this.read('accounts')
+        .filter(mine)
+        .map((a) => a['id']),
+    );
+    const keep = (table: TableName, drop: (r: Row) => boolean) =>
+      this.write(
+        table,
+        this.read(table).filter((r) => !drop(r)),
+      );
+    keep('transaction_splits', (r) => txnIds.has(r['transaction_id']));
+    keep('transaction_files', (r) => txnIds.has(r['transaction_id']));
+    keep('transactions', mine);
+    keep('reconciliations', (r) => accountIds.has(r['account_id']));
+    for (const t of [
+      'import_batches',
+      'mileage_logs',
+      'tax_estimates',
+      'estimated_payments',
+      'period_closes',
+      'ai_interactions',
+      'categorization_rules',
+      'files',
+      'payees',
+      'bank_connections',
+      'accounts',
+    ] as TableName[])
+      keep(t, mine);
+  }
+
   async closePeriod(businessId: string, through: string): Promise<void> {
     const b = this.business(businessId);
     const closedThrough = (b['books_closed_through'] as string | null) ?? null;

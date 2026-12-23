@@ -221,6 +221,25 @@ export class SupabaseBackend implements Backend {
     if (error) throw new Error(error.message);
   }
 
+  async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
+    // Note the stored file paths first: the database call removes the file rows.
+    const { data: rows, error: listError } = await this.db
+      .from('files')
+      .select('storage_path')
+      .eq('business_id', businessId);
+    if (listError) throw new Error(listError.message);
+    const { error } = await this.db.rpc('reset_business_data', {
+      p_business: businessId,
+      p_confirm: confirmation,
+    });
+    if (error) throw new Error(error.message);
+    // The data is gone. Now remove the stored receipts and statements, in batches.
+    const paths = (rows ?? []).map((r) => r.storage_path as string).filter(Boolean);
+    for (let i = 0; i < paths.length; i += 100) {
+      await this.db.storage.from(BUCKET).remove(paths.slice(i, i + 100));
+    }
+  }
+
   async closePeriod(businessId: string, through: string): Promise<void> {
     const { error } = await this.db.rpc('close_period', {
       p_business: businessId,
