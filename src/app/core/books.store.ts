@@ -492,6 +492,17 @@ export class BooksStore {
     await this.reload();
   }
 
+  /** Owner only: folds a CSV or manual account into a bank-feed account, then reloads. */
+  async mergeAccounts(
+    fromId: string,
+    intoId: string,
+  ): Promise<{ moved: number; duplicates_removed: number }> {
+    if (!this.isOwner()) throw new Error('Only the owner can merge accounts');
+    const r = await this.backend.mergeAccounts(fromId, intoId);
+    await this.reload();
+    return r;
+  }
+
   restoreTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { excluded_at: null });
   }

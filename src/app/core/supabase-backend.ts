@@ -244,6 +244,19 @@ export class SupabaseBackend implements Backend {
     if (error) throw new Error(error.message);
   }
 
+  async mergeAccounts(
+    fromId: string,
+    intoId: string,
+  ): Promise<{ moved: number; duplicates_removed: number }> {
+    const { data, error } = await this.db.rpc('merge_accounts', {
+      p_from: fromId,
+      p_into: intoId,
+    });
+    if (error) throw asError(error);
+    const r = (data ?? {}) as { moved?: number; duplicates_removed?: number };
+    return { moved: r.moved ?? 0, duplicates_removed: r.duplicates_removed ?? 0 };
+  }
+
   async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
     // Note the stored file paths first: the database call removes the file rows.
     const { data: rows, error: listError } = await this.db

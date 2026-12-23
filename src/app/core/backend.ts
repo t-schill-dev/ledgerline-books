@@ -114,6 +114,15 @@ export interface Backend {
    */
   resetBusinessData(businessId: string, confirmation: string): Promise<void>;
 
+  /**
+   * Owner only: merges a CSV or manual account into a bank-feed account. The bank feed wins on
+   * matching transactions; everything else moves over. Refused for reconciled or closed activity.
+   */
+  mergeAccounts(
+    fromId: string,
+    intoId: string,
+  ): Promise<{ moved: number; duplicates_removed: number }>;
+
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */
   fileUrl(path: string, downloadName?: string): Promise<string>;

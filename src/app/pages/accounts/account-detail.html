@@ -4,6 +4,11 @@
     <a class="btn" [routerLink]="['/accounts', a.id, 'reconcile']">Reconcile</a>
     <button class="btn" type="button" (click)="importing.set(true)">Import CSV</button>
     <button class="btn" type="button" (click)="editing.set(true)">Edit</button>
+    @if (mergeTargets().length) {
+      <button class="btn" type="button" (click)="mergeInto.set(null); merging.set(true)">
+        Merge into a bank account
+      </button>
+    }
     <button class="btn" type="button" (click)="toggleActive(a)">
       {{ a.is_active ? 'Mark as closed' : 'Reopen' }}
     </button>
@@ -44,6 +49,38 @@
   }
   @if (open(); as tid) {
     <app-txn-drawer [txnId]="tid" (closed)="open.set(null)" />
+  }
+  @if (merging()) {
+    <app-modal
+      title="Merge into a bank account"
+      sub="The bank feed is the source of truth."
+      (closed)="merging.set(false)"
+    >
+      <p class="sub" style="margin: 0">
+        Everything on {{ a.name }} moves to the bank account you pick, and this account goes away. A
+        transaction here that matches a bank transaction (same amount, within 3 days) is replaced by
+        the bank one, which keeps your category, notes and reviewed status. Older history stays. The
+        merged account keeps the name and starting balance of {{ a.name }}.
+      </p>
+      <div class="field">
+        <label for="mTarget">Merge into</label>
+        <select id="mTarget" [ngModel]="mergeInto()" (ngModelChange)="mergeInto.set($event)">
+          <option [ngValue]="null">Choose a bank account</option>
+          @for (t of mergeTargets(); track t.id) {
+            <option [ngValue]="t.id">{{ t.name }}</option>
+          }
+        </select>
+      </div>
+      @if (mergeError()) {
+        <div class="err">{{ mergeError() }}</div>
+      }
+      <div class="row" style="justify-content: flex-end">
+        <button class="btn" type="button" (click)="merging.set(false)">Cancel</button>
+        <button class="btn primary" type="button" [disabled]="mergeBusy()" (click)="merge(a)">
+          Merge accounts
+        </button>
+      </div>
+    </app-modal>
   }
   @if (editing()) {
     <app-modal title="Edit account" (closed)="editing.set(false)">
