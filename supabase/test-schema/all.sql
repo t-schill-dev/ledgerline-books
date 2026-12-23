@@ -1977,6 +1977,20 @@ end $$;
 revoke all on function test.reset_business_data(uuid, text) from public, anon;
 grant execute on function test.reset_business_data(uuid, text) to authenticated;
 
+-- ===== 20261223000002_transaction_recurring.sql
+-- Generated from supabase/migrations/20261223000002_transaction_recurring.sql for schema "test". Do not edit.
+-- Recurring: mark a transaction as part of a regular charge or deposit (subscription, rent,
+-- retainer). It only labels the row. Categories, totals and tax are unchanged.
+-- The CSV import skips its possible-duplicate warning for amounts that are marked recurring.
+alter table test.transactions add column is_recurring boolean not null default false;
+
+-- ===== 20261223000003_category_subgroup.sql
+-- Generated from supabase/migrations/20261223000003_category_subgroup.sql for schema "test". Do not edit.
+-- Lets a business choose which expense group (in the category pickers) one of its own
+-- categories is listed under. Null means follow the category it reports under.
+alter table test.categories add column subgroup text
+  check (subgroup in ('office', 'travel', 'professional', 'taxes', 'other'));
+
 -- ===== 99999999999999_backfill_profiles.sql
 -- Gives people who already have a login a profile in "test", so they can sign in to QA.
 -- New logins get theirs from the on_auth_user_created_test trigger.
