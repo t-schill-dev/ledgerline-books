@@ -61,6 +61,24 @@ describe('tax', () => {
     expect(t.byMonth[0].income).toBe(50000);
   });
 
+  it('shows money in and out, with refunds kept apart from profit', () => {
+    const l = [
+      txn('2026-03-01', 1500, 'revenue'),
+      txn('2026-03-02', -1500, 'revenue'),
+      txn('2026-03-03', -200, 'supplies'),
+      txn('2026-03-04', 50, 'supplies'),
+    ];
+    const t = yearTotals(l, categories, 2026);
+    expect(t.income).toBe(0);
+    expect(t.incomeIn).toBe(1500);
+    expect(t.incomeBack).toBe(1500);
+    expect(t.expenses).toBe(150);
+    expect(t.expensesOut).toBe(200);
+    expect(t.expensesBack).toBe(50);
+    expect(t.byMonth[2].income).toBe(1500);
+    expect(t.byMonth[2].expenses).toBe(200);
+  });
+
   it('applies brackets', () => {
     const p = taxParams(2026, 'single');
     expect(incomeTax(12400, p.brackets)).toBeCloseTo(1240);
