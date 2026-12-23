@@ -12,10 +12,20 @@ export class Db {
     private readonly apiKey?: string,
   ) {}
 
+  /** PostgREST reads the schema from Accept-Profile (reads) and Content-Profile (writes). */
+  private schemaHeaders(): Record<string, string> {
+    const schema = (this.env.SUPABASE_SCHEMA ?? '').trim();
+    if (!schema) return {};
+    if (!/^[a-z_][a-z0-9_]*$/.test(schema))
+      throw new HttpError(503, 'not_configured', 'The database schema setting is not valid.');
+    return { 'accept-profile': schema, 'content-profile': schema };
+  }
+
   private headers(extra: Record<string, string> = {}): Record<string, string> {
     // Supabase's newer secret and publishable keys (sb_...) are not JWTs. They go in the apikey header
     // only; sending one as a Bearer token is refused. Login tokens are JWTs and still go as Bearer.
     const h: Record<string, string> = {
+      ...this.schemaHeaders(),
       apikey: this.apiKey ?? this.env.SUPABASE_ANON_KEY ?? '',
       'content-type': 'application/json',
       ...extra,
@@ -38,12 +48,15 @@ export class Db {
   }
 
   private url(table: string, query: string): string {
-    if (!this.env.SUPABASE_URL) throw new HttpError(503, 'not_configured', 'The AI service is not set up yet.');
+    if (!this.env.SUPABASE_URL)
+      throw new HttpError(503, 'not_configured', 'The AI service is not set up yet.');
     return `${this.env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${table}${query ? `?${query}` : ''}`;
   }
 
   async select<T>(table: string, query: string): Promise<T[]> {
-    const res = await this.doFetch.call(globalThis, this.url(table, query), { headers: this.headers() });
+    const res = await this.doFetch.call(globalThis, this.url(table, query), {
+      headers: this.headers(),
+    });
     if (!res.ok) throw await this.dbError(res, 'Could not read your books.');
     return (await res.json()) as T[];
   }

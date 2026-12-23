@@ -2,6 +2,8 @@ export interface Env {
   // Secrets (set by the owner in Cloudflare; never in this repository)
   ANTHROPIC_API_KEY?: string;
   SUPABASE_URL?: string;
+  /** Database schema to read and write. Empty = production ("public"); the QA Worker sets "test". */
+  SUPABASE_SCHEMA?: string;
   SUPABASE_ANON_KEY?: string;
   /** Only for projects that still sign tokens with the legacy shared secret. */
   SUPABASE_JWT_SECRET?: string;

@@ -11,6 +11,8 @@ const demo = process.env.DEMO === '1';
 const env = {
   supabaseUrl: demo ? '' : process.env.SUPABASE_URL || committed.url || '',
   supabaseAnonKey: demo ? '' : process.env.SUPABASE_ANON_KEY || committed.publishableKey || '',
+  // Database schema the app reads and writes. Empty = production ("public"); QA builds set "test".
+  supabaseSchema: demo ? '' : (process.env.SUPABASE_SCHEMA || '').trim(),
   // Address of the AI worker (worker/). Empty hides every Claude feature.
   aiApiUrl: demo ? '' : (process.env.AI_API_URL || '').replace(/\/$/, ''),
 };
@@ -23,12 +25,14 @@ writeFileSync(
 const headersFile = new URL('../public/_headers', import.meta.url);
 if (existsSync(headersFile)) {
   let text = readFileSync(headersFile, 'utf8');
-  if (env.supabaseUrl) text = text.replace(/\b[a-z0-9-]+\.supabase\.co\b/g, new URL(env.supabaseUrl).host);
+  if (env.supabaseUrl)
+    text = text.replace(/\b[a-z0-9-]+\.supabase\.co\b/g, new URL(env.supabaseUrl).host);
   // The AI worker's address (AI_API_URL) must be allowed to receive requests from the page.
   // Added here so no address is written into the committed policy.
   if (env.aiApiUrl) {
     const origin = new URL(env.aiApiUrl).origin;
-    if (!text.includes(origin)) text = text.replace("connect-src 'self'", `connect-src 'self' ${origin}`);
+    if (!text.includes(origin))
+      text = text.replace("connect-src 'self'", `connect-src 'self' ${origin}`);
   }
   writeFileSync(headersFile, text);
 }
