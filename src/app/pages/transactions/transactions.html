@@ -109,7 +109,7 @@
   <app-txn-drawer [txnId]="id" (closed)="open.set(null)" />
 }
 @if (adding()) {
-  <app-add-txn-dialog [kind]="kind()" (closed)="adding.set(false)" />
+  <app-add-txn-dialog [kind]="addKind()" (closed)="adding.set(false)" />
 }
 @if (importing()) {
   <app-import-dialog (closed)="importing.set(false)" />
