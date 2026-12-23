@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
+import { categoryGroup } from '../../core/categories';
 import { downloadCsv } from '../../core/csv-export';
 import { money, today } from '../../core/format';
 import { postings } from '../../core/splits';
@@ -21,7 +22,7 @@ import { Toast } from '../../shared/toast.service';
   templateUrl: './transactions.html',
 })
 export class Transactions {
-  readonly kind = input<'income' | 'expense'>('expense');
+  readonly kind = input<'income' | 'expense' | 'transfer'>('expense');
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly q = signal('');
@@ -33,7 +34,18 @@ export class Transactions {
   protected readonly importing = signal(false);
   protected readonly showExcluded = signal(false);
 
-  protected readonly title = computed(() => (this.kind() === 'income' ? 'Income' : 'Expenses'));
+  protected readonly title = computed(() =>
+    this.kind() === 'income' ? 'Income' : this.kind() === 'transfer' ? 'Transfers' : 'Expenses',
+  );
+  protected readonly addLabel = computed(() =>
+    this.kind() === 'income' ? 'income' : this.kind() === 'transfer' ? 'transfer' : 'expense',
+  );
+
+  /** True when the transaction's category is one that only moves money around. */
+  private isTransfer(categoryId: string | null): boolean {
+    const c = this.store.categoryById().get(categoryId ?? '');
+    return !!c && categoryGroup(c) === 'transfer';
+  }
 
   protected async exclude(id: string): Promise<void> {
     await this.store.excludeTransaction(id);
@@ -61,15 +73,14 @@ export class Transactions {
     [...new Set(this.store.ledger().map((t) => t.txn_date.slice(0, 4)))].sort().reverse(),
   );
   protected readonly categories = computed(() =>
-    this.store
-      .activeCategories()
-      .filter(
-        (c) =>
-          c.kind === 'non_pl' ||
-          (this.kind() === 'income'
-            ? c.kind === 'income'
-            : c.kind === 'expense' || c.kind === 'cogs'),
-      ),
+    this.store.activeCategories().filter((c) => {
+      const g = categoryGroup(c);
+      if (this.kind() === 'transfer') return g === 'transfer';
+      return (
+        c.kind === 'non_pl' ||
+        (this.kind() === 'income' ? c.kind === 'income' : c.kind === 'expense' || c.kind === 'cogs')
+      );
+    }),
   );
   /** Ids of split transactions that have a line in the chosen category. */
   private readonly splitMatches = computed(() => {
@@ -84,20 +95,27 @@ export class Transactions {
   protected readonly rows = computed(() => {
     const q = this.q().toLowerCase();
     const inSplit = this.splitMatches();
-    return (this.showExcluded() ? this.store.excludedTxns() : this.store.ledger())
-      .filter(
-        (t) =>
-          (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
-          (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
-          (this.categoryFilter() === 'all' ||
-            (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&
-          (this.accountFilter() === 'all' || t.account_id === this.accountFilter()) &&
-          (!q || `${t.payee_name} ${t.description_raw} ${t.memo ?? ''}`.toLowerCase().includes(q)),
-      );
+    return (this.showExcluded() ? this.store.excludedTxns() : this.store.ledger()).filter(
+      (t) =>
+        (this.kind() === 'transfer'
+          ? this.isTransfer(t.category_id)
+          : (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
+            !this.isTransfer(t.category_id)) &&
+        (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
+        (this.categoryFilter() === 'all' ||
+          (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&
+        (this.accountFilter() === 'all' || t.account_id === this.accountFilter()) &&
+        (!q || `${t.payee_name} ${t.description_raw} ${t.memo ?? ''}`.toLowerCase().includes(q)),
+    );
   });
   protected readonly subtitle = computed(() => {
     const r = this.rows();
-    // Transfers, owner draws and tax payments are listed but are not income or expenses.
+    if (this.kind() === 'transfer') {
+      const moneyIn = r.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+      const moneyOut = r.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0);
+      return `${r.length} transaction${r.length === 1 ? '' : 's'} · money in ${money(moneyIn)} · money out ${money(moneyOut)} · not part of profit`;
+    }
+    // Tax payments and charity are listed but are not income or expenses.
     const pl = postings(r, this.store.splits()).filter(
       (p) => this.store.categoryById().get(p.category_id ?? '')?.kind !== 'non_pl',
     );

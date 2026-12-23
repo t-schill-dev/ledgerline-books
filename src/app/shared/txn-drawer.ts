@@ -11,6 +11,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { extensionOf, fileNameFor, folderForCategory } from '../core/filing';
 import { BooksStore } from '../core/books.store';
+import { categoryGroup } from '../core/categories';
 import { longDate, money } from '../core/format';
 import { CategorySelect } from './category-select';
 import { SplitsEditor } from './splits-editor';
@@ -243,6 +244,7 @@ export class TxnDrawer {
   protected readonly taxLine = computed(() => {
     const c = this.category();
     if (!c) return 'Not categorized';
+    if (categoryGroup(c) === 'transfer') return 'Transfer, not part of profit';
     if (c.kind === 'non_pl') return 'Not part of profit';
     return /^\d/.test(c.schedule_c_line ?? '')
       ? `Schedule C line ${c.schedule_c_line}`

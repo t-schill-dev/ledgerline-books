@@ -14,7 +14,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { path: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { path: 'review', label: 'Review', icon: 'review' },
-  { path: 'transactions', label: 'Transactions', icon: 'expenses' },
+  { path: 'transactions', label: 'Transactions', icon: 'transactions' },
   { path: 'accounts', label: 'Accounts', icon: 'accounts' },
   { path: 'files', label: 'Files', icon: 'files' },
   { path: 'reports', label: 'Reports', icon: 'reports' },

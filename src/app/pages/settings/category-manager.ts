@@ -2,21 +2,24 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
 import {
+  CategoryGroup,
+  categoryGroup,
   CategorySource,
   categorySource,
   isRequiredCategory,
   sortCategories,
 } from '../../core/categories';
-import { Category, CategoryKind } from '../../core/models';
+import { Category } from '../../core/models';
 import { Toast } from '../../shared/toast.service';
 import { CategoryDialog } from './category-dialog';
 
 type Show = 'on' | 'off' | 'catalogue' | 'custom' | 'all';
 
-const KINDS: { kind: CategoryKind; label: string }[] = [
+const KINDS: { kind: CategoryGroup; label: string }[] = [
   { kind: 'income', label: 'Income' },
   { kind: 'cogs', label: 'Cost of goods sold' },
   { kind: 'expense', label: 'Expenses' },
+  { kind: 'transfer', label: 'Transfer' },
   { kind: 'non_pl', label: 'Not part of profit' },
 ];
 
@@ -198,9 +201,9 @@ export class CategoryManager {
   protected readonly required = isRequiredCategory;
 
   /** Groups the owner opened; all start closed. */
-  private readonly opened = signal<ReadonlySet<CategoryKind>>(new Set());
+  private readonly opened = signal<ReadonlySet<CategoryGroup>>(new Set());
 
-  protected flip(kind: CategoryKind): void {
+  protected flip(kind: CategoryGroup): void {
     this.opened.update((s) => {
       const next = new Set(s);
       if (!next.delete(kind)) next.add(kind);
@@ -227,10 +230,10 @@ export class CategoryManager {
     const opened = this.opened();
     const all = this.store.categories().filter((c) => c.code !== 'uncategorized');
     return KINDS.map((k) => {
-      const ofKind = all.filter((c) => c.kind === k.kind);
+      const ofKind = all.filter((c) => categoryGroup(c) === k.kind);
       return {
         ...k,
-        items: list.filter((c) => c.kind === k.kind),
+        items: list.filter((c) => categoryGroup(c) === k.kind),
         open: !!q || opened.has(k.kind),
         on: ofKind.filter((c) => c.is_active).length,
         total: ofKind.length,

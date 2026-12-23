@@ -14,13 +14,15 @@ import { CategorySelect } from './category-select';
 import { Modal } from './modal';
 import { Toast } from './toast.service';
 
-/** Adds one income or expense by hand; it is filed as reviewed. */
+/** Adds one income, expense or transfer by hand; it is filed as reviewed. */
 @Component({
   selector: 'app-add-txn-dialog',
   imports: [FormsModule, Modal, CategorySelect],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<app-modal
-    [title]="kind() === 'income' ? 'Add income' : 'Add expense'"
+    [title]="
+      kind() === 'income' ? 'Add income' : kind() === 'transfer' ? 'Add transfer' : 'Add expense'
+    "
     (closed)="closed.emit()"
   >
     <div class="map-grid">
@@ -47,9 +49,20 @@ import { Toast } from './toast.service';
         </select>
       </div>
       <div class="field">
-        <label for="tPayee">{{ kind() === 'income' ? 'Customer' : 'Payee' }}</label
+        <label for="tPayee">{{
+          kind() === 'income' ? 'Customer' : kind() === 'transfer' ? 'Name or note' : 'Payee'
+        }}</label
         ><input id="tPayee" [(ngModel)]="payee" />
       </div>
+      @if (kind() === 'transfer') {
+        <div class="field">
+          <label for="tDir">Direction</label>
+          <select id="tDir" [(ngModel)]="moneyIn">
+            <option [ngValue]="false">Money out of this account</option>
+            <option [ngValue]="true">Money into this account</option>
+          </select>
+        </div>
+      }
     </div>
     <div class="field">
       <label for="tCat">Category</label
@@ -66,7 +79,7 @@ import { Toast } from './toast.service';
   </app-modal>`,
 })
 export class AddTxnDialog implements OnInit {
-  readonly kind = input<'income' | 'expense'>('expense');
+  readonly kind = input<'income' | 'expense' | 'transfer'>('expense');
   readonly closed = output<void>();
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
@@ -77,12 +90,21 @@ export class AddTxnDialog implements OnInit {
   protected payee = '';
   protected categoryId: string | null = null;
   protected memo = '';
+  /** Transfers only: which way the money moves. */
+  protected moneyIn = false;
 
   ngOnInit(): void {
     this.accountId = this.store.accounts().find((a) => a.is_active)?.id ?? null;
     this.categoryId =
-      this.store.categoryByCode().get(this.kind() === 'income' ? 'revenue' : 'supplies')?.id ??
-      null;
+      this.store
+        .categoryByCode()
+        .get(
+          this.kind() === 'income'
+            ? 'revenue'
+            : this.kind() === 'transfer'
+              ? 'transfer'
+              : 'supplies',
+        )?.id ?? null;
   }
 
   protected async save(): Promise<void> {
@@ -90,11 +112,16 @@ export class AddTxnDialog implements OnInit {
     if (!amt || amt <= 0) return this.error.set('Enter an amount greater than zero.');
     if (!this.accountId) return this.error.set('Add an account first.');
     if (!this.payee.trim())
-      return this.error.set(`Enter the ${this.kind() === 'income' ? 'customer' : 'payee'}.`);
+      return this.error.set(
+        this.kind() === 'transfer'
+          ? 'Enter a name or note.'
+          : `Enter the ${this.kind() === 'income' ? 'customer' : 'payee'}.`,
+      );
     await this.store.addTransactions([
       {
         txn_date: this.date,
-        amount: this.kind() === 'income' ? amt : -amt,
+        amount:
+          this.kind() === 'income' || (this.kind() === 'transfer' && this.moneyIn) ? amt : -amt,
         account_id: this.accountId,
         payee_name: this.payee.trim(),
         description_raw: this.payee.trim(),
@@ -104,7 +131,9 @@ export class AddTxnDialog implements OnInit {
         review_status: 'reviewed',
       },
     ]);
-    this.toast.show(`${this.kind() === 'income' ? 'Income' : 'Expense'} added`);
+    this.toast.show(
+      `${this.kind() === 'income' ? 'Income' : this.kind() === 'transfer' ? 'Transfer' : 'Expense'} added`,
+    );
     this.closed.emit();
   }
 }

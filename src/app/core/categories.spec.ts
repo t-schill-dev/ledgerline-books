@@ -85,3 +85,13 @@ describe('categories', () => {
     }
   });
 });
+
+import { categoryGroup } from './categories';
+describe('categoryGroup', () => {
+  it('puts money-moving categories under Transfer and leaves the rest alone', () => {
+    expect(categoryGroup({ kind: 'non_pl', code: 'owner_draw' })).toBe('transfer');
+    expect(categoryGroup({ kind: 'non_pl', code: 'transfer' })).toBe('transfer');
+    expect(categoryGroup({ kind: 'non_pl', code: 'estimated_tax' })).toBe('non_pl');
+    expect(categoryGroup({ kind: 'expense', code: 'transfer' })).toBe('expense');
+  });
+});
