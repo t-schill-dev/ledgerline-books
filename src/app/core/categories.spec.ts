@@ -125,6 +125,10 @@ describe('expense subgroups', () => {
     expect(expenseSubgroup(all[5], all)).toBe('office');
   });
 
+  it('uses the group you picked over the one it reports to', () => {
+    expect(expenseSubgroup({ code: null, parent_id: 'a', subgroup: 'taxes' }, all)).toBe('taxes');
+  });
+
   it('lists Taxes and Other last', () => {
     expect(EXPENSE_SUBGROUPS.map((g) => g.id).slice(-2)).toEqual(['taxes', 'other']);
   });

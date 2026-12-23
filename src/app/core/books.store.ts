@@ -1005,7 +1005,7 @@ export class BooksStore {
   async updateCategory(
     c: Category,
     patch: Partial<
-      Pick<Category, 'name' | 'default_business_use_pct' | 'deductible_pct' | 'notes'>
+      Pick<Category, 'name' | 'default_business_use_pct' | 'deductible_pct' | 'notes' | 'subgroup'>
     >,
   ): Promise<void> {
     const oldFolder = this.folderName(c);
@@ -1036,6 +1036,7 @@ export class BooksStore {
     deductible_pct: number;
     default_business_use_pct: number;
     notes: string | null;
+    subgroup?: Category['subgroup'];
   }): Promise<Category> {
     const b = this.requireBusiness();
     const parent = this.categoryRows().find((c) => c.id === input.parent_id);
@@ -1051,6 +1052,7 @@ export class BooksStore {
         deductible_pct: input.deductible_pct,
         default_business_use_pct: input.default_business_use_pct,
         notes: input.notes?.trim() || null,
+        subgroup: input.subgroup ?? null,
         is_system: false,
         is_active: true,
         sort_order: parent.sort_order,
