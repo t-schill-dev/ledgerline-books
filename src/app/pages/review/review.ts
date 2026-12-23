@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { confidenceLabel } from '../../core/ai';
 import { BooksStore } from '../../core/books.store';
+import { normalize } from '../../core/categorize';
 import { reviewFlag, ReviewFlag } from '../../core/csv-import';
 import { money, shortDate } from '../../core/format';
 import { Transaction } from '../../core/models';
@@ -187,8 +188,41 @@ export class Review implements OnInit {
     if (!this.store.isDemo) void this.store.suggestForNew();
   }
 
+  private static key(t: Transaction): string {
+    return normalize(t.payee_name) || normalize(t.description_raw);
+  }
+
+  /**
+   * What you chose for each merchant: filed transactions (latest wins) and picks made on this
+   * page that are not accepted yet. It updates the moment you choose, with no refresh.
+   */
+  private readonly learned = computed(() => {
+    const m = new Map<string, string>();
+    const filed = this.store
+      .ledger()
+      .filter((t) => t.review_status === 'reviewed' && t.category_id)
+      .sort((a, b) => a.txn_date.localeCompare(b.txn_date));
+    for (const t of filed) {
+      const k = Review.key(t);
+      if (k) m.set(k, t.category_id!);
+    }
+    const picks = this.picks();
+    for (const t of this.items()) {
+      const k = Review.key(t);
+      if (k && picks[t.id]) m.set(k, picks[t.id]!);
+    }
+    return m;
+  });
+
+  /** The category learned from an earlier choice, when this row has no suggestion of its own. */
+  private learnedFor(t: Transaction): string | null {
+    if (t.suggested_category_id || t.ai_category_id) return null;
+    const k = Review.key(t);
+    return (k && this.learned().get(k)) || null;
+  }
+
   protected pick(t: Transaction): string | null {
-    return this.picks()[t.id] ?? t.suggested_category_id;
+    return this.picks()[t.id] ?? t.suggested_category_id ?? this.learnedFor(t);
   }
 
   protected setPick(t: Transaction, id: string | null): void {
@@ -197,6 +231,7 @@ export class Review implements OnInit {
 
   protected sourceLabel(t: Transaction): string {
     if (this.picks()[t.id]) return 'Chosen by you';
+    if (this.learnedFor(t)) return 'From your earlier choice for this merchant';
     return t.suggestion_source === 'rule'
       ? 'From your rule'
       : t.suggestion_source === 'past_match'
