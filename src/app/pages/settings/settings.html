@@ -328,6 +328,9 @@
       </div>
     }
     <app-deleted-panel class="panel" style="grid-column: 1/-1" />
+    @if (store.isOwner()) {
+      <app-reset-panel class="panel" style="grid-column: 1/-1" [backup]="takeBackup" />
+    }
   }
   @if (section() === 'rules') {
     <div class="panel" style="grid-column: 1/-1">

@@ -479,6 +479,14 @@ export class BooksStore {
     this.splits.update((list) => list.filter((l) => l.transaction_id !== id));
   }
 
+  /** Owner only: erases money data and accounts, then reloads everything from the database. */
+  async resetData(confirmation: string): Promise<void> {
+    const biz = this.business();
+    if (!biz || !this.isOwner()) throw new Error('Only the owner can reset data');
+    await this.backend.resetBusinessData(biz.id, confirmation);
+    await this.reload();
+  }
+
   restoreTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { excluded_at: null });
   }
