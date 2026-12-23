@@ -21,9 +21,8 @@
             </option>
           }
         </select>
-        <p class="sub" style="margin:4px 0 0;font-size:12px">
-          Every row in the file goes into this account. You can change it later on each
-          transaction.
+        <p class="sub" style="margin: 4px 0 0; font-size: 12px">
+          Every row in the file goes into this account. You can change it later on each transaction.
         </p>
       </div>
       <div
@@ -50,9 +49,10 @@
     }
     @case (2) {
       @if (map(); as m) {
-        <p class="sub" style="margin:0 0 8px">
+        <p class="sub" style="margin: 0 0 8px">
           Importing into <b>{{ accountName() }}</b
-          >. <button class="btn ghost sm" type="button" (click)="step.set(1)">Change account</button>
+          >.
+          <button class="btn ghost sm" type="button" (click)="step.set(1)">Change account</button>
         </p>
         <p class="sub">
           <b>{{ fileName() }}</b> · {{ csv()!.rows.length }} rows.
@@ -157,12 +157,12 @@
       }
     }
     @case (3) {
-      <p class="sub" style="margin:0 0 8px">
+      <p class="sub" style="margin: 0 0 8px">
         Default account: <b>{{ accountName() }}</b
-        >. You can pick a different account for any row below, or for all rows at once. Rows with
-        no matching rule or past transaction go to Review so you can pick a category.
+        >. You can pick a different account for any row below, or for all rows at once. Rows with no
+        matching rule or past transaction go to Review so you can pick a category.
       </p>
-      <div class="field" style="max-width:360px">
+      <div class="field" style="max-width: 360px">
         <label for="impAllAcct">Account for every row</label>
         <select id="impAllAcct" [ngModel]="''" (ngModelChange)="setAllAccounts($event)">
           <option value="">Keep each row's account below</option>
@@ -175,6 +175,15 @@
         <span class="pill ok">{{ toImport().length }} to import</span>
         @if (dupes()) {
           <span class="pill neutral">{{ dupes() }} already in your books, skipped</span>
+        }
+        @if (toCheck()) {
+          <span class="pill bad"
+            >{{ toCheck() }} possible {{ toCheck() === 1 ? 'duplicate' : 'duplicates' }} to
+            check</span
+          >
+        }
+        @if (rejected()) {
+          <span class="pill neutral">{{ rejected() }} rejected as duplicates</span>
         }
         @if (bad().length) {
           <span class="pill bad"
@@ -212,6 +221,29 @@
                   {{ r.payee }}<small>{{ r.description }}</small>
                   @if (r.duplicate) {
                     <span class="src-tag">Already imported</span>
+                  }
+                  @if (r.possible && !r.duplicate) {
+                    <span class="src-tag" role="status">
+                      @if (!r.decision) {
+                        Possible duplicate: {{ money(r.amount!, true) }} on
+                        {{ shortDate(r.possible.date) }} ({{ r.possible.description }}).
+                        <button class="btn sm" type="button" (click)="decide(r.line, 'reject')">
+                          Duplicate, reject
+                        </button>
+                        <button class="btn sm" type="button" (click)="decide(r.line, 'keep')">
+                          Not a duplicate, keep
+                        </button>
+                      } @else {
+                        {{
+                          r.decision === 'reject'
+                            ? 'Rejected as a duplicate'
+                            : 'Kept: not a duplicate'
+                        }}.
+                        <button class="btn sm" type="button" (click)="undecide(r.line)">
+                          Undo
+                        </button>
+                      }
+                    </span>
                   }
                 </td>
                 <td>
@@ -257,7 +289,10 @@
         </p>
       }
       <p class="sub" style="font-size: 12px">
-        Rows with a category are filed right away. Rows without one wait in Review.
+        Rows with a category are filed right away. Rows without one wait in Review, and so do
+        possible duplicates you have not decided on. A row is a possible duplicate when the same
+        account already has a transaction with the exact same amount, on any date, unless that
+        amount repeats on a regular schedule such as a monthly subscription.
       </p>
     }
   }
@@ -268,8 +303,8 @@
   @if (step() === 3 && !toImport().length && preview().length) {
     <p class="sub" role="status" style="margin: 8px 0; color: var(--expense)">
       Nothing to import: every row is already in your books for this account, so each was skipped as
-      a duplicate. Rows match on date, amount and description. Use "Account for every row" to import
-      into a different account.
+      a duplicate. Exact copies match on date, amount and description. Use "Account for every row"
+      to import into a different account.
     </p>
   }
   <div class="row" style="justify-content: space-between">

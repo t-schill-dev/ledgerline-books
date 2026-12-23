@@ -118,6 +118,70 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
   });
 }
 
+/** The bits of an existing transaction the duplicate check needs. */
+export interface KnownTxn {
+  account_id: string;
+  txn_date: string;
+  amount: number;
+  description_raw: string | null;
+  payee_name: string | null;
+}
+
+export interface PossibleDuplicate {
+  date: string;
+  description: string;
+}
+
+const DAY = 86_400_000;
+/** Gaps (in days, with a little give) that count as a regular schedule. */
+const SCHEDULES: [number, number][] = [
+  [7, 2], // weekly
+  [14, 3], // every two weeks
+  [30, 5], // monthly
+  [91, 7], // quarterly
+  [365, 10], // yearly
+];
+
+function days(d: string): number {
+  return Math.round(Date.parse(`${d}T00:00:00Z`) / DAY);
+}
+
+/**
+ * True when the same amount already repeats on a regular schedule and the new date fits it.
+ * Needs two earlier matches, so the new row makes a third point with two even gaps.
+ */
+export function isRecurring(matchDates: string[], newDate: string): boolean {
+  if (matchDates.length < 2) return false;
+  const all = [...matchDates, newDate].map(days).sort((a, b) => a - b);
+  const gaps = all.slice(1).map((d, i) => d - all[i]);
+  return SCHEDULES.some(([every, give]) => gaps.every((g) => Math.abs(g - every) <= give));
+}
+
+/**
+ * Possible duplicate: an earlier transaction in the same account with the exact same amount,
+ * whatever its date, unless that amount is a regular charge. Returns the closest match in time.
+ */
+export function findPossibleDuplicate(
+  row: { date: string; amount: number },
+  accountId: string,
+  existing: KnownTxn[],
+): PossibleDuplicate | null {
+  const same = existing.filter((t) => t.account_id === accountId && t.amount === row.amount);
+  if (!same.length) return null;
+  if (
+    isRecurring(
+      same.map((t) => t.txn_date),
+      row.date,
+    )
+  )
+    return null;
+  const t = [...same].sort(
+    (a, b) =>
+      Math.abs(days(a.txn_date) - days(row.date)) - Math.abs(days(b.txn_date) - days(row.date)),
+  )[0];
+  return { date: t.txn_date, description: t.description_raw || t.payee_name || '' };
+}
+
 function year(y: number): number {
   return y < 100 ? 2000 + y : y;
 }
