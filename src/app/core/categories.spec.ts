@@ -2,7 +2,9 @@ import seed from '../data/categories.generated.json';
 import {
   categoryNameProblem,
   categorySource,
+  EXPENSE_SUBGROUPS,
   effectiveCategories,
+  expenseSubgroup,
   parentChoices,
   sortCategories,
 } from './categories';
@@ -93,5 +95,41 @@ describe('categoryGroup', () => {
     expect(categoryGroup({ kind: 'non_pl', code: 'transfer' })).toBe('transfer');
     expect(categoryGroup({ kind: 'non_pl', code: 'estimated_tax' })).toBe('non_pl');
     expect(categoryGroup({ kind: 'expense', code: 'transfer' })).toBe('expense');
+  });
+});
+
+describe('expense subgroups', () => {
+  const cat = (id: string, code: string | null, parent_id: string | null = null) =>
+    ({ id, code, parent_id }) as never;
+  const all = [
+    cat('a', 'software'),
+    cat('b', 'airfare'),
+    cat('c', 'legal'),
+    cat('d', 'taxes_licenses'),
+    cat('e', 'wages'),
+    cat('f', null, 'a'),
+  ];
+
+  it('places the common expenses in the subgroups', () => {
+    expect(expenseSubgroup(all[0], all)).toBe('office');
+    expect(expenseSubgroup(all[1], all)).toBe('travel');
+    expect(expenseSubgroup(all[2], all)).toBe('professional');
+    expect(expenseSubgroup(all[3], all)).toBe('taxes');
+  });
+
+  it('puts anything else in Other', () => {
+    expect(expenseSubgroup(all[4], all)).toBe('other');
+  });
+
+  it('files a category you added under the one it reports to', () => {
+    expect(expenseSubgroup(all[5], all)).toBe('office');
+  });
+
+  it('uses the group you picked over the one it reports to', () => {
+    expect(expenseSubgroup({ code: null, parent_id: 'a', subgroup: 'taxes' }, all)).toBe('taxes');
+  });
+
+  it('lists Taxes and Other last', () => {
+    expect(EXPENSE_SUBGROUPS.map((g) => g.id).slice(-2)).toEqual(['taxes', 'other']);
   });
 });
