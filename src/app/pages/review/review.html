@@ -27,6 +27,18 @@
         />
         Select all
       </label>
+      <select
+        aria-label="Sort rows"
+        style="margin-left: auto"
+        [value]="sortBy()"
+        (change)="setSort($any($event.target).value)"
+      >
+        <option value="default">Sort: newest first</option>
+        <option value="date_asc">Oldest first</option>
+        <option value="name">Name A to Z</option>
+        <option value="amount_desc">Amount, largest first</option>
+        <option value="amount_asc">Amount, smallest first</option>
+      </select>
       @if (selCount()) {
         <b>{{ selCount() }} selected</b>
         <app-category-select
