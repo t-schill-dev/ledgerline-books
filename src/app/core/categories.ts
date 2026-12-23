@@ -1,5 +1,5 @@
 import { APP_CONFIG } from './app-config';
-import { Category, CategoryPreference } from './models';
+import { Category, CategoryKind, CategoryPreference } from './models';
 
 /** Where a category came from, as the category manager shows it. */
 export type CategorySource = 'recommended' | 'catalogue' | 'custom';
@@ -73,4 +73,20 @@ export function parentChoices(all: Category[]): Category[] {
   return sortCategories(
     all.filter((c) => c.is_system && !c.parent_id && c.code !== 'uncategorized'),
   );
+}
+
+/** Parent groups the app shows. Transfer is carved out of "Not part of profit". */
+export type CategoryGroup = CategoryKind | 'transfer';
+
+/** Categories that only move money around: between accounts, to or from the owner, or loans. */
+export const TRANSFER_CODES: readonly string[] = [
+  'transfer',
+  'owner_contribution',
+  'owner_draw',
+  'loan',
+  'owner_retirement',
+];
+
+export function categoryGroup(c: Pick<Category, 'kind' | 'code'>): CategoryGroup {
+  return c.kind === 'non_pl' && !!c.code && TRANSFER_CODES.includes(c.code) ? 'transfer' : c.kind;
 }

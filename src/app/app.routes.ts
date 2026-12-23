@@ -50,6 +50,12 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./pages/transactions/transactions').then((m) => m.Transactions),
       },
+      {
+        path: 'transactions/transfers',
+        data: { kind: 'transfer' },
+        loadComponent: () =>
+          import('./pages/transactions/transactions').then((m) => m.Transactions),
+      },
       // Old addresses keep working.
       { path: 'income', redirectTo: 'transactions/income' },
       { path: 'expenses', redirectTo: 'transactions/expenses' },

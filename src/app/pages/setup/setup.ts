@@ -9,6 +9,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
+import { categoryGroup } from '../../core/categories';
 import { money } from '../../core/format';
 import { Account, Business, FilingStatus } from '../../core/models';
 import { AccountForm, accountTypeLabel } from '../../shared/account-form';
@@ -51,7 +52,11 @@ export class Setup implements OnInit {
         label: 'Expenses (Schedule C)',
         items: cats.filter((c) => c.kind === 'expense' || c.kind === 'cogs'),
       },
-      { label: 'Not part of profit', items: cats.filter((c) => c.kind === 'non_pl') },
+      { label: 'Transfer', items: cats.filter((c) => categoryGroup(c) === 'transfer') },
+      {
+        label: 'Not part of profit',
+        items: cats.filter((c) => c.kind === 'non_pl' && categoryGroup(c) !== 'transfer'),
+      },
     ];
   });
 
