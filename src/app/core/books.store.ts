@@ -457,6 +457,11 @@ export class BooksStore {
     return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
   }
 
+  /** Marks or unmarks a transaction as a regular charge or deposit. */
+  setRecurring(id: string, isRecurring: boolean): Promise<Transaction> {
+    return this.updateTransaction(id, { is_recurring: isRecurring });
+  }
+
   /** Puts a filed transaction back in the review queue. */
   sendToReview(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { review_status: 'needs_review' });

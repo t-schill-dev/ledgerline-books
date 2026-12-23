@@ -125,6 +125,8 @@ export interface KnownTxn {
   amount: number;
   description_raw: string | null;
   payee_name: string | null;
+  /** Marked recurring by the owner. */
+  is_recurring?: boolean;
 }
 
 export interface PossibleDuplicate {
@@ -168,6 +170,8 @@ export function findPossibleDuplicate(
 ): PossibleDuplicate | null {
   const same = existing.filter((t) => t.account_id === accountId && t.amount === row.amount);
   if (!same.length) return null;
+  // The owner said this amount is a regular charge, so a repeat is expected.
+  if (same.some((t) => t.is_recurring)) return null;
   if (
     isRecurring(
       same.map((t) => t.txn_date),

@@ -22,7 +22,7 @@ import { Toast } from '../../shared/toast.service';
   templateUrl: './transactions.html',
 })
 export class Transactions {
-  readonly kind = input<'income' | 'expense' | 'transfer'>('expense');
+  readonly kind = input<'income' | 'expense' | 'transfer' | 'recurring'>('expense');
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly q = signal('');
@@ -35,7 +35,13 @@ export class Transactions {
   protected readonly showExcluded = signal(false);
 
   protected readonly title = computed(() =>
-    this.kind() === 'income' ? 'Income' : this.kind() === 'transfer' ? 'Transfers' : 'Expenses',
+    this.kind() === 'income'
+      ? 'Income'
+      : this.kind() === 'transfer'
+        ? 'Transfers'
+        : this.kind() === 'recurring'
+          ? 'Recurring'
+          : 'Expenses',
   );
   protected readonly addLabel = computed(() =>
     this.kind() === 'income' ? 'income' : this.kind() === 'transfer' ? 'transfer' : 'expense',
@@ -50,6 +56,11 @@ export class Transactions {
   protected async exclude(id: string): Promise<void> {
     await this.store.excludeTransaction(id);
     this.toast.show('Excluded. Turn on "Show excluded" to restore it.');
+  }
+
+  protected async setRecurring(e: { id: string; value: boolean }): Promise<void> {
+    await this.store.setRecurring(e.id, e.value);
+    this.toast.show(e.value ? 'Marked as recurring' : 'No longer recurring');
   }
 
   protected async sendToReview(id: string): Promise<void> {
@@ -76,6 +87,7 @@ export class Transactions {
     this.store.activeCategories().filter((c) => {
       const g = categoryGroup(c);
       if (this.kind() === 'transfer') return g === 'transfer';
+      if (this.kind() === 'recurring') return true;
       return (
         c.kind === 'non_pl' ||
         (this.kind() === 'income' ? c.kind === 'income' : c.kind === 'expense' || c.kind === 'cogs')
@@ -97,10 +109,12 @@ export class Transactions {
     const inSplit = this.splitMatches();
     return (this.showExcluded() ? this.store.excludedTxns() : this.store.ledger()).filter(
       (t) =>
-        (this.kind() === 'transfer'
-          ? this.isTransfer(t.category_id)
-          : (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
-            !this.isTransfer(t.category_id)) &&
+        (this.kind() === 'recurring'
+          ? !!t.is_recurring
+          : this.kind() === 'transfer'
+            ? this.isTransfer(t.category_id)
+            : (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
+              !this.isTransfer(t.category_id)) &&
         (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
         (this.categoryFilter() === 'all' ||
           (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&
@@ -110,6 +124,11 @@ export class Transactions {
   });
   protected readonly subtitle = computed(() => {
     const r = this.rows();
+    if (this.kind() === 'recurring') {
+      const moneyIn = r.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+      const moneyOut = r.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0);
+      return `${r.length} recurring transaction${r.length === 1 ? '' : 's'} · money in ${money(moneyIn)} · money out ${money(moneyOut)} · also counted in Income and Expenses`;
+    }
     if (this.kind() === 'transfer') {
       const moneyIn = r.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
       const moneyOut = r.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0);

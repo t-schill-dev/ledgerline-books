@@ -233,11 +233,16 @@
                         <button class="btn sm" type="button" (click)="decide(r.line, 'keep')">
                           Not a duplicate, keep
                         </button>
+                        <button class="btn sm" type="button" (click)="decide(r.line, 'recurring')">
+                          Recurring, keep
+                        </button>
                       } @else {
                         {{
                           r.decision === 'reject'
                             ? 'Rejected as a duplicate'
-                            : 'Kept: not a duplicate'
+                            : r.decision === 'recurring'
+                              ? 'Kept and marked recurring'
+                              : 'Kept: not a duplicate'
                         }}.
                         <button class="btn sm" type="button" (click)="undecide(r.line)">
                           Undo
@@ -292,7 +297,7 @@
         Rows with a category are filed right away. Rows without one wait in Review, and so do
         possible duplicates you have not decided on. A row is a possible duplicate when the same
         account already has a transaction with the exact same amount, on any date, unless that
-        amount repeats on a regular schedule such as a monthly subscription.
+        amount repeats on a regular schedule or is marked recurring.
       </p>
     }
   }

@@ -128,6 +128,8 @@ export interface Transaction {
   deleted_at: string | null;
   /** Hidden from lists, totals and reports but kept; can be restored. */
   excluded_at?: string | null;
+  /** Marked by the owner as a regular charge or deposit; listed on the Recurring tab. */
+  is_recurring?: boolean;
   created_at: string;
 }
 

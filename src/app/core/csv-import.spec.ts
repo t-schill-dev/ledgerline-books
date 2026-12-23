@@ -93,3 +93,19 @@ describe('possible duplicates', () => {
     expect(isRecurring(['2026-10-15', '2026-10-15'], '2026-11-15')).toBe(false);
   });
 });
+
+describe('recurring marker', () => {
+  it('does not warn when an earlier match is marked recurring', () => {
+    const rows = [
+      {
+        account_id: 'a1',
+        txn_date: '2026-03-02',
+        amount: -20,
+        description_raw: 'GYM',
+        payee_name: null,
+        is_recurring: true,
+      },
+    ];
+    expect(findPossibleDuplicate({ date: '2026-12-20', amount: -20 }, 'a1', rows)).toBeNull();
+  });
+});
