@@ -105,7 +105,7 @@ export class Setup implements OnInit {
 
   protected async addAccount(input: Partial<Account>): Promise<void> {
     await this.run(async () => {
-      await this.store.addAccount({ ...input, source: 'upload' });
+      await this.store.addAccount({ ...input, source: 'manual' });
       this.addingAccount.set(false);
     });
   }
