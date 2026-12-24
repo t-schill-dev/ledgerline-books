@@ -181,33 +181,115 @@ export class ImportDialog implements OnInit {
     this.step.set(2);
   }
 
-  /** The extra columns (purpose, attendees, client) found from the header names. */
-  protected moreNotesGuess(): number[] {
-    return guessColumns(this.csv()!.header).moreNotes ?? [];
+  /** Where a column of the file can go in Ledgerline. */
+  protected readonly targets = [
+    { id: 'skip', label: "Don't import" },
+    { id: 'date', label: 'Date' },
+    { id: 'description', label: 'Description (payee)' },
+    { id: 'amount', label: 'Amount (one column, money out is negative)' },
+    { id: 'debit', label: 'Money out (separate column)' },
+    { id: 'credit', label: 'Money in (separate column)' },
+    { id: 'notes', label: 'Notes' },
+    { id: 'account', label: 'Account' },
+    { id: 'paidFrom', label: 'Paid from (marks "Personal" as paid personally)' },
+  ] as const;
+
+  private static readonly HINTS: Record<string, string> = {
+    date: 'Transaction date',
+    description: 'Shown as the payee and used for rules and matching',
+    amount: 'Transaction amount',
+    debit: 'Transaction amount (money out)',
+    credit: 'Transaction amount (money in)',
+    notes: 'Saved as the transaction notes. Several columns can go here.',
+    account: 'Matched to your accounts by name or last 4 digits; blank goes to No account',
+    paidFrom: 'A value with "Personal" marks it as paid personally',
+  };
+
+  protected hint(id: string): string {
+    return ImportDialog.HINTS[id] ?? '';
   }
 
-  protected moreNotesNames(): string {
-    const h = this.csv()!.header;
-    return this.moreNotesGuess()
-      .map((i) => h[i])
-      .join(', ');
+  /** A few different values from a column, to show what it holds. */
+  protected examples(i: number): string {
+    const seen: string[] = [];
+    for (const r of this.csv()!.rows) {
+      const v = (r[i] ?? '').trim();
+      if (v && !seen.includes(v)) seen.push(v);
+      if (seen.length === 3) break;
+    }
+    return seen.join(' · ') || '(empty)';
+  }
+
+  protected targetOf(i: number): string {
+    const m = this.map();
+    if (!m) return 'skip';
+    if (m.date === i) return 'date';
+    if (m.description === i) return 'description';
+    if (m.amount === i) return 'amount';
+    if (m.debit === i) return 'debit';
+    if (m.credit === i) return 'credit';
+    if (m.account === i) return 'account';
+    if (m.paidFrom === i) return 'paidFrom';
+    if (m.notes === i || m.moreNotes?.includes(i)) return 'notes';
+    return 'skip';
+  }
+
+  /** Sends one column to a Ledgerline field. Each field takes one column, except Notes. */
+  protected setTarget(i: number, target: string): void {
+    const m = this.map();
+    if (!m) return;
+    if (this.targetOf(i) === target) return;
+    const notes = [m.notes, ...(m.moreNotes ?? [])].filter(
+      (x): x is number => x != null && x !== i,
+    );
+    const next: ColumnMap = {
+      ...m,
+      // Date and description always have a column; picking another column for them moves the role.
+      amount: m.amount === i ? null : m.amount,
+      debit: m.debit === i ? null : m.debit,
+      credit: m.credit === i ? null : m.credit,
+      account: m.account === i ? null : m.account,
+      paidFrom: m.paidFrom === i ? null : m.paidFrom,
+      notes: notes[0] ?? null,
+      moreNotes: notes.slice(1),
+    };
+    if (target === 'date') {
+      if (m.description === i) next.description = m.date;
+      next.date = i;
+    } else if (target === 'description') {
+      if (m.date === i) next.date = m.description;
+      next.description = i;
+    } else if (target === 'amount') Object.assign(next, { amount: i, debit: null, credit: null });
+    else if (target === 'debit') Object.assign(next, { debit: i, amount: null });
+    else if (target === 'credit') Object.assign(next, { credit: i, amount: null });
+    else if (target === 'account') next.account = i;
+    else if (target === 'paidFrom') next.paidFrom = i;
+    else if (target === 'notes') {
+      const all = [...notes, i];
+      next.notes = all[0];
+      next.moreNotes = all.slice(1);
+    }
+    this.map.set(next);
+  }
+
+  /** Date and description columns can only be moved, not switched off. */
+  protected isRequired(i: number): boolean {
+    const m = this.map();
+    return !!m && (m.date === i || m.description === i);
+  }
+
+  /** Something the file still needs before it can be previewed, or an empty string. */
+  protected mapProblem(): string {
+    const m = this.map();
+    if (!m) return '';
+    if (m.date === m.description) return 'Date and Description need different columns.';
+    if (m.amount == null && m.debit == null && m.credit == null)
+      return 'Choose a column for Amount, or for Money out and Money in.';
+    return '';
   }
 
   protected setMap(patch: Partial<ColumnMap>): void {
     this.map.update((m) => (m ? { ...m, ...patch } : m));
-  }
-
-  protected setAmountMode(mode: 'one' | 'two'): void {
-    const h = this.csv()!.header.length;
-    this.setMap(
-      mode === 'one'
-        ? { amount: this.map()?.debit ?? Math.min(2, h - 1), debit: null, credit: null }
-        : {
-            amount: null,
-            debit: this.map()?.amount ?? Math.min(2, h - 1),
-            credit: Math.min(3, h - 1),
-          },
-    );
   }
 
   protected async buildPreview(): Promise<void> {

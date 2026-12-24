@@ -151,11 +151,25 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
         : !description
           ? 'No description'
           : null;
-    return { line: i + 2, date, description, notes: notes || null, accountText: accountText || null, paidPersonally, amount, externalId: `csv:${key}|${n}`, error };
+    return {
+      line: i + 2,
+      date,
+      description,
+      notes: notes || null,
+      accountText: accountText || null,
+      paidPersonally,
+      amount,
+      externalId: `csv:${key}|${n}`,
+      error,
+    };
   });
 }
 
-const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const norm = (x: string) =>
+  x
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 
 /**
  * Finds the existing account a file row names: by exact name, then by last 4 digits (a card or

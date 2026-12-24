@@ -58,7 +58,9 @@ describe('csv import', () => {
 
 describe('notes column', () => {
   it('finds a Notes column and reads it', () => {
-    const csv = parseCsv('Date,Vendor / Payee,Amount,Category,Notes\n12/01/2026,Cafe,-$5.00,Meals,"Lunch, 2 people"\n12/02/2026,Shop,-3,Meals,\n');
+    const csv = parseCsv(
+      'Date,Vendor / Payee,Amount,Category,Notes\n12/01/2026,Cafe,-$5.00,Meals,"Lunch, 2 people"\n12/02/2026,Shop,-3,Meals,\n',
+    );
     const map = guessColumns(csv.header);
     expect(map.notes).toBe(4);
     const rows = readRows(csv, map);
