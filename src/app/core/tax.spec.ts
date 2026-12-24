@@ -525,6 +525,8 @@ describe('breakdown and timeframes', () => {
       txn('2026-12-10', 2500, 'revenue', { payee_name: 'Client B' }),
       txn('2026-11-30', 9999, 'revenue', { payee_name: 'Client C' }),
       txn('2026-12-11', -4000, 'software'),
+      txn('2026-12-12', 1000, 'software'),
+      txn('2026-12-13', -15000, 'revenue', { payee_name: 'Client A' }),
     ];
     const b = breakdown(l, categories, '2026-12-01', '2026-12-31');
     expect(b.income).toEqual([
