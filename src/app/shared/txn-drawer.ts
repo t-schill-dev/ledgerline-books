@@ -146,7 +146,7 @@ import { Toast } from './toast.service';
           </button>
         }
         <div class="field">
-          <label for="dMemo">Memo</label>
+          <label for="dMemo">Notes</label>
           <input
             id="dMemo"
             [ngModel]="t.memo"

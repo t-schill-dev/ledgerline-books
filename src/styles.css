@@ -1120,13 +1120,15 @@ a.nav-btn {
   }
 }
 /* Locked (closed-month) marker and plain fieldsets used to disable a group of fields */
-.lock {
+.lock,
+.note-flag {
   display: inline-flex;
   margin-left: 4px;
   color: var(--muted);
   vertical-align: middle;
 }
-.lock svg {
+.lock svg,
+.note-flag svg {
   width: 14px !important;
   height: 14px !important;
 }

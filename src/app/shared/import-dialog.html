@@ -84,6 +84,19 @@
             </select>
           </div>
           <div class="field">
+            <label for="mNotes">Notes (optional)</label>
+            <select
+              id="mNotes"
+              [ngModel]="m.notes ?? -1"
+              (ngModelChange)="setMap({ notes: +$event < 0 ? null : +$event })"
+            >
+              <option [ngValue]="-1">Don't import notes</option>
+              @for (h of csv()!.header; track $index) {
+                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
             <label for="mMode">Amounts are in</label>
             <select
               id="mMode"

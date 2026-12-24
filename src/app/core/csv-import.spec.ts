@@ -55,6 +55,21 @@ describe('csv import', () => {
   });
 });
 
+describe('notes column', () => {
+  it('finds a Notes column and reads it', () => {
+    const csv = parseCsv('Date,Vendor / Payee,Amount,Category,Notes\n12/01/2026,Cafe,-$5.00,Meals,"Lunch, 2 people"\n12/02/2026,Shop,-3,Meals,\n');
+    const map = guessColumns(csv.header);
+    expect(map.notes).toBe(4);
+    const rows = readRows(csv, map);
+    expect(rows[0].notes).toBe('Lunch, 2 people');
+    expect(rows[1].notes).toBeNull();
+  });
+  it('has no notes without the column', () => {
+    const csv = parseCsv(SAMPLE_CSV);
+    expect(guessColumns(csv.header).notes).toBeNull();
+  });
+});
+
 describe('possible duplicates', () => {
   const t = (date: string, amount: number, account = 'a1') => ({
     account_id: account,

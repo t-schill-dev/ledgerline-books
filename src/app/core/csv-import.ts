@@ -10,6 +10,8 @@ export interface ColumnMap {
   credit: number | null;
   /** Some card exports show purchases as positive numbers. */
   flipSign: boolean;
+  /** Optional free-text notes column; saved on the transaction as its notes (memo). */
+  notes?: number | null;
 }
 
 export interface ParsedCsv {
@@ -21,6 +23,8 @@ export interface ImportRow {
   line: number;
   date: string | null;
   description: string;
+  /** Free text from the notes column, or null when there is none. */
+  notes: string | null;
   amount: number | null;
   externalId: string;
   error: string | null;
@@ -53,6 +57,7 @@ export function guessColumns(header: string[]): ColumnMap {
   const amount = find('amount');
   const debit = find('debit', 'withdrawal', 'money out');
   const credit = find('credit', 'deposit', 'money in');
+  const notes = find('notes', 'note');
   const split = amount < 0 && debit >= 0 && credit >= 0;
   return {
     date: Math.max(0, date),
@@ -61,6 +66,7 @@ export function guessColumns(header: string[]): ColumnMap {
     debit: split ? debit : null,
     credit: split ? credit : null,
     flipSign: false,
+    notes: notes >= 0 && notes !== description ? notes : null,
   };
 }
 
@@ -93,6 +99,7 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
   return csv.rows.map((r, i) => {
     const date = parseDate(r[map.date] ?? '');
     const description = (r[map.description] ?? '').replace(/\s+/g, ' ').trim();
+    const notes = map.notes != null ? (r[map.notes] ?? '').replace(/\s+/g, ' ').trim() : '';
     let amount: number | null;
     if (map.amount != null) {
       amount = parseAmount(r[map.amount] ?? '');
@@ -114,7 +121,7 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
         : !description
           ? 'No description'
           : null;
-    return { line: i + 2, date, description, amount, externalId: `csv:${key}|${n}`, error };
+    return { line: i + 2, date, description, notes: notes || null, amount, externalId: `csv:${key}|${n}`, error };
   });
 }
 

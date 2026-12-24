@@ -159,7 +159,7 @@ export class Transactions {
         'Account',
         'Amount',
         'Business use %',
-        'Memo',
+        'Notes',
         'Status',
         'Split',
       ],
