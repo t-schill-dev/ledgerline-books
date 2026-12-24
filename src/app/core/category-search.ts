@@ -21,7 +21,10 @@ function norm(s: string): string {
  * contain it, then matches found only in the group. With no text, everything is returned
  * in its original order.
  */
-export function searchCategories<T extends SearchableCategory>(items: readonly T[], query: string): T[] {
+export function searchCategories<T extends SearchableCategory>(
+  items: readonly T[],
+  query: string,
+): T[] {
   const words = norm(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [...items];
   const scored: { item: T; score: number; i: number }[] = [];

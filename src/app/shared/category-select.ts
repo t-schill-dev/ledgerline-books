@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, model, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  model,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../core/books.store';
 import {
@@ -25,66 +33,66 @@ const GROUPS: { kind: CategoryGroup; label: string }[] = [
   imports: [FormsModule, CategorySearchDialog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `@if (showRecent()) {
-    <div class="cat-chips" role="group" [attr.aria-label]="label()">
-      @for (c of chipItems(); track c.id) {
-        <button
-          type="button"
-          class="cat-chip"
-          [class.on]="c.id === value()"
-          [attr.aria-pressed]="c.id === value()"
-          (click)="choose(c.id)"
-        >
-          {{ c.name }}
+      <div class="cat-chips" role="group" [attr.aria-label]="label()">
+        @for (c of chipItems(); track c.id) {
+          <button
+            type="button"
+            class="cat-chip"
+            [class.on]="c.id === value()"
+            [attr.aria-pressed]="c.id === value()"
+            (click)="choose(c.id)"
+          >
+            {{ c.name }}
+          </button>
+        }
+        <button type="button" class="cat-chip search" (click)="open.set(true)">
+          <app-icon name="search" />
+          {{ chipItems().length ? 'Other' : 'Choose a category' }}
         </button>
+      </div>
+      @if (open()) {
+        <app-category-search-dialog
+          [groups]="groups()"
+          [recent]="recentItems()"
+          [value]="value()"
+          [forText]="label()"
+          (chosen)="open.set(false); choose($event)"
+          (closed)="open.set(false)"
+        />
       }
-      <button type="button" class="cat-chip search" (click)="open.set(true)">
-        <app-icon name="search" />
-        {{ chipItems().length ? 'Other' : 'Choose a category' }}
-      </button>
-    </div>
-    @if (open()) {
-      <app-category-search-dialog
-        [groups]="groups()"
-        [recent]="recentItems()"
-        [value]="value()"
-        [forText]="label()"
-        (chosen)="open.set(false); choose($event)"
-        (closed)="open.set(false)"
-      />
-    }
-  } @else {
-  <select
-    [id]="selectId()"
-    [attr.aria-label]="label()"
-    [ngModel]="value()"
-    (ngModelChange)="choose($event)"
-  >
-    @if (!value()) {
-      <option [ngValue]="null">Choose a category</option>
-    }
-    @if (recentItems().length) {
-      <optgroup label="Recent">
-        @for (c of recentItems(); track c.id) {
-          <option [ngValue]="c.id">{{ c.name }}</option>
+    } @else {
+      <select
+        [id]="selectId()"
+        [attr.aria-label]="label()"
+        [ngModel]="value()"
+        (ngModelChange)="choose($event)"
+      >
+        @if (!value()) {
+          <option [ngValue]="null">Choose a category</option>
         }
-      </optgroup>
-    }
-    @for (g of groups(); track g.kind) {
-      <optgroup [label]="g.label">
-        @for (c of g.items; track c.id) {
-          <option [ngValue]="c.id">
-            {{ c.name
-            }}{{
-              c.schedule_c_line && g.kind !== 'non_pl' && g.kind !== 'transfer'
-                ? ' · line ' + c.schedule_c_line
-                : ''
-            }}
-          </option>
+        @if (recentItems().length) {
+          <optgroup label="Recent">
+            @for (c of recentItems(); track c.id) {
+              <option [ngValue]="c.id">{{ c.name }}</option>
+            }
+          </optgroup>
         }
-      </optgroup>
-    }
-  </select>
-  }`,
+        @for (g of groups(); track g.kind) {
+          <optgroup [label]="g.label">
+            @for (c of g.items; track c.id) {
+              <option [ngValue]="c.id">
+                {{ c.name
+                }}{{
+                  c.schedule_c_line && g.kind !== 'non_pl' && g.kind !== 'transfer'
+                    ? ' · line ' + c.schedule_c_line
+                    : ''
+                }}
+              </option>
+            }
+          </optgroup>
+        }
+      </select>
+    }`,
   styles: ':host{display:contents}',
 })
 export class CategorySelect {
@@ -117,7 +125,10 @@ export class CategorySelect {
   protected readonly chipItems = computed(() => {
     const recent = this.recentItems();
     const cur = this.value();
-    const sel = cur && !recent.some((c) => c.id === cur) ? this.store.categories().find((c) => c.id === cur) : null;
+    const sel =
+      cur && !recent.some((c) => c.id === cur)
+        ? this.store.categories().find((c) => c.id === cur)
+        : null;
     return sel ? [sel, ...recent] : recent;
   });
 

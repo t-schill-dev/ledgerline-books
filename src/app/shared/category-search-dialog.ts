@@ -81,7 +81,9 @@ export class CategorySearchDialog {
     const q = this.query().trim();
     if (!q) {
       const r = this.recent();
-      const head = r.length ? [{ label: 'Recent', items: r.map((c) => ({ ...c, line: null })) }] : [];
+      const head = r.length
+        ? [{ label: 'Recent', items: r.map((c) => ({ ...c, line: null })) }]
+        : [];
       return [
         ...head,
         ...this.groups().map((g) => ({
@@ -91,7 +93,12 @@ export class CategorySearchDialog {
       ];
     }
     const flat = this.groups().flatMap((g) =>
-      g.items.map((c) => ({ id: c.id, name: c.name, group: g.label, line: c.schedule_c_line ?? null })),
+      g.items.map((c) => ({
+        id: c.id,
+        name: c.name,
+        group: g.label,
+        line: c.schedule_c_line ?? null,
+      })),
     );
     const hits = searchCategories(flat, q);
     return hits.length ? [{ label: `${hits.length} found`, items: hits }] : [];
