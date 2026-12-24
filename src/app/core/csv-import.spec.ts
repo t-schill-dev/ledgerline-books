@@ -1,4 +1,5 @@
 import {
+  matchAccount,
   findPossibleDuplicate,
   guessColumns,
   isRecurring,
@@ -57,7 +58,9 @@ describe('csv import', () => {
 
 describe('notes column', () => {
   it('finds a Notes column and reads it', () => {
-    const csv = parseCsv('Date,Vendor / Payee,Amount,Category,Notes\n12/01/2026,Cafe,-$5.00,Meals,"Lunch, 2 people"\n12/02/2026,Shop,-3,Meals,\n');
+    const csv = parseCsv(
+      'Date,Vendor / Payee,Amount,Category,Notes\n12/01/2026,Cafe,-$5.00,Meals,"Lunch, 2 people"\n12/02/2026,Shop,-3,Meals,\n',
+    );
     const map = guessColumns(csv.header);
     expect(map.notes).toBe(4);
     const rows = readRows(csv, map);
@@ -67,6 +70,58 @@ describe('notes column', () => {
   it('has no notes without the column', () => {
     const csv = parseCsv(SAMPLE_CSV);
     expect(guessColumns(csv.header).notes).toBeNull();
+  });
+});
+
+describe('suggestions from values', () => {
+  it('finds date and amount by their values when headers say nothing', () => {
+    const csv = parseCsv('When,Who,Sum\n12/01/2026,Cafe,-5.00\n12/02/2026,Shop,"1,200.00"\n');
+    const map = guessColumns(csv.header, csv.rows);
+    expect(map.date).toBe(0);
+    expect(map.amount).toBe(2);
+    expect(map.description).toBe(1);
+    expect(map.unsure).toEqual([]);
+  });
+  it('lists required fields it cannot place and leaves optional ones empty', () => {
+    const csv = parseCsv('A,B,C\nx,y,z\nq,r,s\n');
+    const map = guessColumns(csv.header, csv.rows);
+    expect(map.unsure).toContain('date');
+    expect(map.unsure).toContain('amount');
+    expect(map.notes).toBeNull();
+    expect(map.account).toBeNull();
+  });
+});
+
+describe('account column', () => {
+  const accts = [
+    { id: 'a1', name: 'Business checking', mask_last4: '7925' },
+    { id: 'a2', name: 'Personal card', mask_last4: '1605' },
+    { id: 'a3', name: 'Mercury card', mask_last4: null },
+  ];
+  it('matches by name, last 4 digits, or a name inside the text', () => {
+    expect(matchAccount('Business checking', accts)).toBe('a1');
+    expect(matchAccount('1605', accts)).toBe('a2');
+    expect(matchAccount('ACH 7925', accts)).toBe('a1');
+    expect(matchAccount('acct 000012347925', accts)).toBe('a1');
+    expect(matchAccount('Mercury card (Saige)', accts)).toBe('a3');
+  });
+  it('returns null for blank, unknown or ambiguous text', () => {
+    expect(matchAccount('', accts)).toBeNull();
+    expect(matchAccount(null, accts)).toBeNull();
+    expect(matchAccount('Bilt (Saige)', accts)).toBeNull();
+    expect(matchAccount('card', accts)).toBeNull();
+  });
+  it('reads account, paid from and extra notes from tracker headers', () => {
+    const csv = parseCsv(
+      'Date,Vendor / Payee,Amount,Business Purpose,Paid From,Card / Account (last 4),Notes\n12/01/2026,Cafe,-$5.00,Lunch,Personal,1605,Tip incl.\n',
+    );
+    const map = guessColumns(csv.header);
+    expect(map.account).toBe(5);
+    expect(map.paidFrom).toBe(4);
+    const [row] = readRows(csv, map);
+    expect(row.accountText).toBe('1605');
+    expect(row.paidPersonally).toBe(true);
+    expect(row.notes).toBe('Tip incl. · Business Purpose: Lunch');
   });
 });
 

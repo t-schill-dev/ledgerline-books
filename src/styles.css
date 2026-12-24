@@ -1253,3 +1253,12 @@ th[aria-sort] .sort-btn span { opacity: 1; }
   background: var(--accent);
   border-color: var(--accent);
 }
+.map-tbl td {
+  vertical-align: top;
+}
+.map-tbl tr.skipped td:not(:last-child) {
+  opacity: 0.6;
+}
+.map-tbl select {
+  max-width: 100%;
+}

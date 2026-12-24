@@ -62,89 +62,96 @@
               : 'Check that the columns are matched correctly. They are remembered for this account.'
           }}
         </p>
-        <div class="map-grid">
-          <div class="field">
-            <label for="mDate">Date</label>
-            <select id="mDate" [ngModel]="m.date" (ngModelChange)="setMap({ date: +$event })">
+        <div class="tbl-wrap">
+          <table class="imp-tbl map-tbl">
+            <thead>
+              <tr>
+                <th scope="col">Column in your file</th>
+                <th scope="col">Examples from your file</th>
+                <th scope="col">Goes to in Ledgerline</th>
+              </tr>
+            </thead>
+            <tbody>
               @for (h of csv()!.header; track $index) {
-                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+                <tr [class.skipped]="targetOf($index) === 'skip'">
+                  <td>
+                    <b>{{ h || 'Column ' + ($index + 1) }}</b>
+                    @switch (badge($index)) {
+                      @case ('suggested') {
+                        <span class="pill ok">Suggested</span>
+                      }
+                      @case ('check') {
+                        <span class="pill warn">Please check</span>
+                      }
+                    }
+                  </td>
+                  <td class="sub">{{ examples($index) }}</td>
+                  <td>
+                    <select
+                      [attr.aria-label]="'Where ' + (h || 'column ' + ($index + 1)) + ' goes'"
+                      [ngModel]="targetOf($index)"
+                      (ngModelChange)="setTarget($index, $event)"
+                    >
+                      @for (t of targets; track t.id) {
+                        @if (t.id !== 'skip' || !isRequired($index)) {
+                          <option [value]="t.id">{{ t.label }}</option>
+                        }
+                      }
+                    </select>
+                    @if (targetOf($index) !== 'skip') {
+                      <small class="sub" style="display: block">{{ hint(targetOf($index)) }}</small>
+                    }
+                  </td>
+                </tr>
               }
-            </select>
-          </div>
-          <div class="field">
-            <label for="mDesc">Description</label>
-            <select
-              id="mDesc"
-              [ngModel]="m.description"
-              (ngModelChange)="setMap({ description: +$event })"
-            >
-              @for (h of csv()!.header; track $index) {
-                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
-              }
-            </select>
-          </div>
-          <div class="field">
-            <label for="mNotes">Notes (optional)</label>
-            <select
-              id="mNotes"
-              [ngModel]="m.notes ?? -1"
-              (ngModelChange)="setMap({ notes: +$event < 0 ? null : +$event })"
-            >
-              <option [ngValue]="-1">Don't import notes</option>
-              @for (h of csv()!.header; track $index) {
-                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
-              }
-            </select>
-          </div>
-          <div class="field">
-            <label for="mMode">Amounts are in</label>
-            <select
-              id="mMode"
-              [ngModel]="m.amount != null ? 'one' : 'two'"
-              (ngModelChange)="setAmountMode($event)"
-            >
-              <option value="one">One column (negative = money out)</option>
-              <option value="two">Two columns (debit and credit)</option>
-            </select>
-          </div>
-          @if (m.amount != null) {
-            <div class="field">
-              <label for="mAmt">Amount</label>
-              <select id="mAmt" [ngModel]="m.amount" (ngModelChange)="setMap({ amount: +$event })">
-                @for (h of csv()!.header; track $index) {
-                  <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
-                }
-              </select>
-            </div>
-          } @else {
-            <div class="field">
-              <label for="mDebit">Money out (debit)</label>
-              <select id="mDebit" [ngModel]="m.debit" (ngModelChange)="setMap({ debit: +$event })">
-                @for (h of csv()!.header; track $index) {
-                  <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
-                }
-              </select>
-            </div>
-            <div class="field">
-              <label for="mCredit">Money in (credit)</label>
-              <select
-                id="mCredit"
-                [ngModel]="m.credit"
-                (ngModelChange)="setMap({ credit: +$event })"
-              >
-                @for (h of csv()!.header; track $index) {
-                  <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
-                }
-              </select>
-            </div>
-          }
+            </tbody>
+          </table>
         </div>
+        <h3 style="margin: 14px 0 4px; font-size: 14px">What each Ledgerline field will get</h3>
+        <div class="tbl-wrap">
+          <table class="imp-tbl map-tbl">
+            <thead>
+              <tr>
+                <th scope="col">Ledgerline field</th>
+                <th scope="col">Filled from your file column</th>
+                <th scope="col">Shown in</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of fieldSummary(); track f.field) {
+                <tr>
+                  <td>
+                    <b>{{ f.field }}</b>
+                  </td>
+                  <td [class.sub]="!f.from">
+                    {{ f.from || (f.empty ?? 'Left empty (no matching column)') }}
+                  </td>
+                  <td class="sub">{{ f.where }}</td>
+                </tr>
+              }
+              @for (f of laterFields; track f[0]) {
+                <tr>
+                  <td>
+                    <b>{{ f[0] }}</b>
+                  </td>
+                  <td class="sub">Not imported: {{ f[1] }}</td>
+                  <td class="sub">Transaction detail</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (mapProblem(); as problem) {
+          <p class="err" role="alert">{{ problem }}</p>
+        }
+        @if (m.account != null) {
+          <p class="sub">
+            Rows are matched to your accounts by name or last 4 digits. Blank or unknown ones go to
+            "No account (to sort)" until you move them.
+          </p>
+        }
         <label class="row" style="font-size: 13px"
-          ><input
-            type="checkbox"
-            [ngModel]="ownerPaid()"
-            (ngModelChange)="ownerPaid.set($event)"
-          />
+          ><input type="checkbox" [ngModel]="ownerPaid()" (ngModelChange)="ownerPaid.set($event)" />
           These were paid personally, so the business owes them back (track reimbursement)</label
         >
         <label class="row" style="font-size: 13px"
@@ -155,26 +162,6 @@
           />
           Purchases show as positive numbers in this file (common for credit cards)</label
         >
-        <div class="tbl-wrap">
-          <table class="imp-tbl">
-            <thead>
-              <tr>
-                @for (h of csv()!.header; track $index) {
-                  <th>{{ h }}</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of sampleRows(); track $index) {
-                <tr>
-                  @for (c of r; track $index) {
-                    <td>{{ c }}</td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
       }
     }
     @case (3) {
@@ -338,7 +325,14 @@
       {{ step() === 1 ? 'Cancel' : 'Back' }}
     </button>
     @if (step() === 2) {
-      <button class="btn primary" type="button" (click)="buildPreview()">Preview</button>
+      <button
+        class="btn primary"
+        type="button"
+        [disabled]="!!mapProblem()"
+        (click)="buildPreview()"
+      >
+        Preview
+      </button>
     }
     @if (step() === 3) {
       <button

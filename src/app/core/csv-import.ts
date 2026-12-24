@@ -12,6 +12,14 @@ export interface ColumnMap {
   flipSign: boolean;
   /** Optional free-text notes column; saved on the transaction as its notes (memo). */
   notes?: number | null;
+  /** Optional column naming the account or card (its name or last 4 digits). */
+  account?: number | null;
+  /** Optional "Paid From" column; a value containing "personal" marks the row as paid personally. */
+  paidFrom?: number | null;
+  /** Extra columns folded into the notes with their header as a label (purpose, attendees, client). */
+  moreNotes?: number[];
+  /** Set by the guess only: required fields it could not place from the header or the values. */
+  unsure?: ('date' | 'description' | 'amount')[];
 }
 
 export interface ParsedCsv {
@@ -25,6 +33,10 @@ export interface ImportRow {
   description: string;
   /** Free text from the notes column, or null when there is none. */
   notes: string | null;
+  /** What the account column said, or null when there is no such column or it is blank. */
+  accountText: string | null;
+  /** The Paid From column said "personal". */
+  paidPersonally: boolean;
   amount: number | null;
   externalId: string;
   error: string | null;
@@ -42,8 +54,24 @@ export function parseCsv(text: string): ParsedCsv {
   return { header, rows: rows.filter((r) => r.some(Boolean)) };
 }
 
-/** Guesses which columns hold the date, description and amount from the header names. */
-export function guessColumns(header: string[]): ColumnMap {
+/** Share of the non-empty values in a column (first 25 rows) that pass a test. */
+function share(rows: string[][], i: number, test: (v: string) => boolean): number {
+  const vals = rows
+    .slice(0, 25)
+    .map((r) => (r[i] ?? '').trim())
+    .filter(Boolean);
+  return vals.length ? vals.filter(test).length / vals.length : 0;
+}
+
+const DATE_LIKE = /^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4})/;
+const AMOUNT_LIKE = /^[-+(]?\$?\s*[\d,]*\.?\d+\)?-?$/;
+
+/**
+ * Guesses which columns hold the date, description and amount from the header names, then from
+ * the values when a header says nothing. A field it cannot place stays empty (optional ones) or is
+ * listed in "unsure" (required ones) so the screen can ask the owner to check it.
+ */
+export function guessColumns(header: string[], rows: string[][] = []): ColumnMap {
   const h = header.map((x) => x.toLowerCase());
   const find = (...words: string[]) => {
     for (const w of words) {
@@ -52,21 +80,54 @@ export function guessColumns(header: string[]): ColumnMap {
     }
     return -1;
   };
-  const date = find('posted date', 'posting date', 'transaction date', 'date');
-  const description = find('description', 'payee', 'merchant', 'memo', 'name', 'details');
-  const amount = find('amount');
+  const unsure: ('date' | 'description' | 'amount')[] = [];
+  const byValues = (test: (v: string) => boolean, not: number[]) => {
+    const i = header.findIndex((_, k) => !not.includes(k) && share(rows, k, test) >= 0.8);
+    return i;
+  };
+  let date = find('posted date', 'posting date', 'transaction date', 'date');
+  if (date < 0) date = byValues((v) => DATE_LIKE.test(v), []);
+  let description = find('description', 'payee', 'merchant', 'memo', 'name', 'details');
+  let amount = find('amount');
+  if (amount < 0 && find('debit', 'withdrawal', 'money out') < 0)
+    amount = byValues((v) => AMOUNT_LIKE.test(v) && /\d/.test(v), [date]);
+  if (date < 0) unsure.push('date');
+  if (description < 0) {
+    // A column of mostly text that is not the date or amount.
+    description = byValues(
+      (v) => /[a-z]/i.test(v) && !DATE_LIKE.test(v),
+      [date, amount].filter((x) => x >= 0),
+    );
+    if (description < 0) unsure.push('description');
+  }
   const debit = find('debit', 'withdrawal', 'money out');
   const credit = find('credit', 'deposit', 'money in');
   const notes = find('notes', 'note');
+  const account = find('card / account', 'account', 'card');
+  const paidFrom = find('paid from', 'paid by');
+  const moreNotes = h
+    .map((x, i) => ({ x, i }))
+    .filter(
+      ({ x, i }) =>
+        i !== notes &&
+        i !== account &&
+        /business purpose|purpose|who attended|attended|attendees|client|project/.test(x),
+    )
+    .map(({ i }) => i);
   const split = amount < 0 && debit >= 0 && credit >= 0;
+  if (!split && amount < 0) unsure.push('amount');
   return {
     date: Math.max(0, date),
     description: description >= 0 ? description : Math.min(1, header.length - 1),
     amount: split ? null : amount >= 0 ? amount : Math.min(2, header.length - 1),
+    unsure,
     debit: split ? debit : null,
     credit: split ? credit : null,
     flipSign: false,
     notes: notes >= 0 && notes !== description ? notes : null,
+    account: account >= 0 && account !== description ? account : null,
+    paidFrom: paidFrom >= 0 ? paidFrom : null,
+    moreNotes,
   };
 }
 
@@ -99,7 +160,13 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
   return csv.rows.map((r, i) => {
     const date = parseDate(r[map.date] ?? '');
     const description = (r[map.description] ?? '').replace(/\s+/g, ' ').trim();
-    const notes = map.notes != null ? (r[map.notes] ?? '').replace(/\s+/g, ' ').trim() : '';
+    const clean = (i: number) => (r[i] ?? '').replace(/\s+/g, ' ').trim();
+    const extra = (map.moreNotes ?? [])
+      .filter((i) => i !== map.notes && clean(i))
+      .map((i) => `${csv.header[i]}: ${clean(i)}`);
+    const notes = [map.notes != null ? clean(map.notes) : '', ...extra].filter(Boolean).join(' · ');
+    const accountText = map.account != null ? clean(map.account) : '';
+    const paidPersonally = map.paidFrom != null && /personal/i.test(clean(map.paidFrom));
     let amount: number | null;
     if (map.amount != null) {
       amount = parseAmount(r[map.amount] ?? '');
@@ -121,8 +188,51 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
         : !description
           ? 'No description'
           : null;
-    return { line: i + 2, date, description, notes: notes || null, amount, externalId: `csv:${key}|${n}`, error };
+    return {
+      line: i + 2,
+      date,
+      description,
+      notes: notes || null,
+      accountText: accountText || null,
+      paidPersonally,
+      amount,
+      externalId: `csv:${key}|${n}`,
+      error,
+    };
   });
+}
+
+const norm = (x: string) =>
+  x
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/**
+ * Finds the existing account a file row names: by exact name, then by last 4 digits (a card or
+ * account number), then by a name contained in the text or the text in a name. Returns null when
+ * nothing matches or more than one account does.
+ */
+export function matchAccount(
+  text: string | null,
+  accounts: { id: string; name: string; mask_last4: string | null }[],
+): string | null {
+  if (!text) return null;
+  const t = norm(text);
+  if (!t) return null;
+  const one = (xs: { id: string }[]) => (xs.length === 1 ? xs[0].id : null);
+  const exact = accounts.filter((a) => norm(a.name) === t);
+  if (exact.length) return one(exact);
+  const digits = (text.match(/\d{4,}/g) ?? []).map((d) => d.slice(-4));
+  if (digits.length) {
+    const byLast4 = accounts.filter((a) => a.mask_last4 && digits.includes(a.mask_last4));
+    if (byLast4.length) return one(byLast4);
+  }
+  const loose = accounts.filter((a) => {
+    const n = norm(a.name);
+    return n.length >= 3 && (t.includes(n) || n.includes(t));
+  });
+  return one(loose);
 }
 
 /** The bits of an existing transaction the duplicate check needs. */

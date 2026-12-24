@@ -15,6 +15,7 @@ import {
   ColumnMap,
   findPossibleDuplicate,
   guessColumns,
+  matchAccount,
   KnownTxn,
   PossibleDuplicate,
   ImportRow,
@@ -29,6 +30,8 @@ import { slug } from '../core/filing';
 import { CategorySelect } from './category-select';
 import { Modal } from './modal';
 import { Toast } from './toast.service';
+
+const NO_ACCOUNT_NAME = 'No account (to sort)';
 
 interface PreviewRow extends ImportRow {
   payee: string;
@@ -157,28 +160,211 @@ export class ImportDialog implements OnInit {
         saved.credit ?? 0,
       ) < csv.header.length;
     this.savedMap.set(!!usable);
-    this.map.set(usable ? saved : guessColumns(csv.header));
+    const guess = guessColumns(csv.header, csv.rows);
+    // The optional columns of a saved map must exist in this file and not repeat the description.
+    const fits = (i: number | null | undefined) =>
+      i == null || (i >= 0 && i < csv.header.length && i !== saved?.description);
+    const keep = (k: 'notes' | 'account' | 'paidFrom') =>
+      saved && k in saved && fits(saved[k]) ? saved[k] : guess[k];
+    // A map saved before these options existed gets them from the header names.
+    this.map.set(
+      usable
+        ? {
+            ...saved,
+            notes: keep('notes'),
+            account: keep('account'),
+            paidFrom: keep('paidFrom'),
+            moreNotes: 'moreNotes' in saved ? saved.moreNotes : guess.moreNotes,
+          }
+        : guess,
+    );
     this.step.set(2);
+  }
+
+  /** Where a column of the file can go in Ledgerline. */
+  protected readonly targets = [
+    { id: 'skip', label: "Don't import" },
+    { id: 'date', label: 'Date' },
+    { id: 'description', label: 'Description (payee)' },
+    { id: 'amount', label: 'Amount (one column, money out is negative)' },
+    { id: 'debit', label: 'Money out (separate column)' },
+    { id: 'credit', label: 'Money in (separate column)' },
+    { id: 'notes', label: 'Notes' },
+    { id: 'account', label: 'Account' },
+    { id: 'paidFrom', label: 'Paid from (marks "Personal" as paid personally)' },
+  ] as const;
+
+  private static readonly HINTS: Record<string, string> = {
+    date: 'Transaction date',
+    description: 'Shown as the payee and used for rules and matching',
+    amount: 'Transaction amount',
+    debit: 'Transaction amount (money out)',
+    credit: 'Transaction amount (money in)',
+    notes: 'Saved as the transaction notes. Several columns can go here.',
+    account: 'Matched to your accounts by name or last 4 digits; blank goes to No account',
+    paidFrom: 'A value with "Personal" marks it as paid personally',
+  };
+
+  /** The guess for this file, to tell suggested columns from ones the owner or an old import chose. */
+  private readonly guessed = computed(() => {
+    const c = this.csv();
+    return c ? guessColumns(c.header, c.rows) : null;
+  });
+
+  /** "Suggested" when the column sits where the header or values point; "Check" for a required field the guess could not place. */
+  protected badge(i: number): string {
+    const g = this.guessed();
+    const m = this.map();
+    if (!g || !m) return '';
+    const t = this.targetOf(i);
+    if (t === 'skip') return '';
+    const role = t === 'amount' || t === 'debit' || t === 'credit' ? 'amount' : t;
+    if ((g.unsure as string[] | undefined)?.includes(role)) return 'check';
+    const same =
+      (t === 'date' && g.date === i) ||
+      (t === 'description' && g.description === i) ||
+      (t === 'amount' && g.amount === i) ||
+      (t === 'debit' && g.debit === i) ||
+      (t === 'credit' && g.credit === i) ||
+      (t === 'account' && g.account === i) ||
+      (t === 'paidFrom' && g.paidFrom === i) ||
+      (t === 'notes' && (g.notes === i || !!g.moreNotes?.includes(i)));
+    return same ? 'suggested' : '';
+  }
+
+  protected hint(id: string): string {
+    return ImportDialog.HINTS[id] ?? '';
+  }
+
+  /** A few different values from a column, to show what it holds. */
+  protected examples(i: number): string {
+    const seen: string[] = [];
+    for (const r of this.csv()!.rows) {
+      const v = (r[i] ?? '').trim();
+      if (v && !seen.includes(v)) seen.push(v);
+      if (seen.length === 3) break;
+    }
+    return seen.join(' · ') || '(empty)';
+  }
+
+  protected targetOf(i: number): string {
+    const m = this.map();
+    if (!m) return 'skip';
+    if (m.date === i) return 'date';
+    if (m.description === i) return 'description';
+    if (m.amount === i) return 'amount';
+    if (m.debit === i) return 'debit';
+    if (m.credit === i) return 'credit';
+    if (m.account === i) return 'account';
+    if (m.paidFrom === i) return 'paidFrom';
+    if (m.notes === i || m.moreNotes?.includes(i)) return 'notes';
+    return 'skip';
+  }
+
+  /** Sends one column to a Ledgerline field. Each field takes one column, except Notes. */
+  protected setTarget(i: number, target: string): void {
+    const m = this.map();
+    if (!m) return;
+    if (this.targetOf(i) === target) return;
+    const notes = [m.notes, ...(m.moreNotes ?? [])].filter(
+      (x): x is number => x != null && x !== i,
+    );
+    const next: ColumnMap = {
+      ...m,
+      // Date and description always have a column; picking another column for them moves the role.
+      amount: m.amount === i ? null : m.amount,
+      debit: m.debit === i ? null : m.debit,
+      credit: m.credit === i ? null : m.credit,
+      account: m.account === i ? null : m.account,
+      paidFrom: m.paidFrom === i ? null : m.paidFrom,
+      notes: notes[0] ?? null,
+      moreNotes: notes.slice(1),
+    };
+    if (target === 'date') {
+      if (m.description === i) next.description = m.date;
+      next.date = i;
+    } else if (target === 'description') {
+      if (m.date === i) next.date = m.description;
+      next.description = i;
+    } else if (target === 'amount') Object.assign(next, { amount: i, debit: null, credit: null });
+    else if (target === 'debit') Object.assign(next, { debit: i, amount: null });
+    else if (target === 'credit') Object.assign(next, { credit: i, amount: null });
+    else if (target === 'account') next.account = i;
+    else if (target === 'paidFrom') next.paidFrom = i;
+    else if (target === 'notes') {
+      const all = [...notes, i];
+      next.notes = all[0];
+      next.moreNotes = all.slice(1);
+    }
+    this.map.set(next);
+  }
+
+  /** Every Ledgerline field this import can fill, with the file column feeding it, or none. */
+  protected readonly fieldSummary = computed(() => {
+    const m = this.map();
+    const h = this.csv()?.header ?? [];
+    const name = (i: number | null | undefined) => (i == null ? '' : h[i] || `Column ${i + 1}`);
+    const list = (...ix: (number | null | undefined)[]) =>
+      ix
+        .filter((i) => i != null)
+        .map(name)
+        .join(' + ');
+    if (!m) return [];
+    return [
+      { field: 'Date', from: list(m.date), where: 'Transaction list and detail' },
+      {
+        field: 'Description (payee)',
+        from: list(m.description),
+        where: 'Transaction list and detail',
+      },
+      {
+        field: 'Amount',
+        from: m.amount != null ? list(m.amount) : list(m.debit, m.credit),
+        where: 'Transaction list and detail',
+      },
+      {
+        field: 'Notes',
+        from: list(m.notes, ...(m.moreNotes ?? [])),
+        where: 'Transaction detail only',
+      },
+      {
+        field: 'Account',
+        from: list(m.account),
+        where: 'Transaction list and detail',
+        empty: 'Account chosen in step 1',
+      },
+      { field: 'Paid personally', from: list(m.paidFrom), where: 'Transaction list and detail' },
+    ];
+  });
+
+  /** Fields no file column can fill; they are set after the import. */
+  protected readonly laterFields = [
+    ['Category', 'filled by your rules and past matches, or in Review'],
+    ['Business use %', 'set in the transaction detail'],
+    ['Receipts and files', 'attached in the transaction detail'],
+  ];
+
+  /** Date and description columns can only be moved, not switched off. */
+  protected isRequired(i: number): boolean {
+    const m = this.map();
+    return !!m && (m.date === i || m.description === i);
+  }
+
+  /** Something the file still needs before it can be previewed, or an empty string. */
+  protected mapProblem(): string {
+    const m = this.map();
+    if (!m) return '';
+    if (m.date === m.description) return 'Date and Description need different columns.';
+    if (m.amount == null && m.debit == null && m.credit == null)
+      return 'Choose a column for Amount, or for Money out and Money in.';
+    return '';
   }
 
   protected setMap(patch: Partial<ColumnMap>): void {
     this.map.update((m) => (m ? { ...m, ...patch } : m));
   }
 
-  protected setAmountMode(mode: 'one' | 'two'): void {
-    const h = this.csv()!.header.length;
-    this.setMap(
-      mode === 'one'
-        ? { amount: this.map()?.debit ?? Math.min(2, h - 1), debit: null, credit: null }
-        : {
-            amount: null,
-            debit: this.map()?.amount ?? Math.min(2, h - 1),
-            credit: Math.min(3, h - 1),
-          },
-    );
-  }
-
-  protected buildPreview(): void {
+  protected async buildPreview(): Promise<void> {
     const acct = this.account();
     if (!acct) return this.error.set('Choose the account these transactions belong to.');
     const rows = readRows(this.csv()!, this.map()!);
@@ -190,8 +376,15 @@ export class ImportDialog implements OnInit {
     );
     this.knownTxns = this.store.transactions().filter((t) => !t.deleted_at && !t.excluded_at);
     const history = this.store.ledger();
+    // With an account column, each row goes to the account it names. Blank or unknown ones go to
+    // a "No account (to sort)" account until they are reviewed and moved.
+    const m = this.map()!;
+    const accts = this.store.accounts();
+    const named = (r: ImportRow) => (m.account != null ? matchAccount(r.accountText, accts) : acct);
+    const noAccount = rows.some((r) => !named(r)) ? await this.noAccountId() : acct;
     this.preview.set(
       rows.map((r) => {
+        const acct = named(r) ?? noAccount;
         const payee = r.description ? payeeFromDescription(r.description) : '';
         const s = r.error
           ? null
@@ -261,6 +454,20 @@ export class ImportDialog implements OnInit {
     );
   }
 
+  /** The catch-all account for rows whose account is blank or unknown; made the first time it is needed. */
+  private async noAccountId(): Promise<string> {
+    const found = this.store.accounts().find((a) => a.name === NO_ACCOUNT_NAME);
+    if (found) return found.id;
+    const a = await this.store.addAccount({
+      name: NO_ACCOUNT_NAME,
+      type: 'checking',
+      source: 'manual',
+      opening_balance: 0,
+      is_active: true,
+    });
+    return a.id;
+  }
+
   /** Exact twins are handled by the "already imported" rule; the rest are checked by amount. */
   private flag(
     r: ImportRow,
@@ -326,7 +533,7 @@ export class ImportDialog implements OnInit {
       const batch = await this.store.recordImport({
         account_id: acct,
         format: 'csv',
-        column_map: this.map() as unknown as Record<string, unknown>,
+        column_map: { ...this.map(), unsure: undefined } as unknown as Record<string, unknown>,
         rows_total: this.preview().length,
         status: 'processing',
       });
@@ -338,7 +545,7 @@ export class ImportDialog implements OnInit {
           description_raw: r.description,
           payee_name: r.payee,
           ...(r.notes ? { memo: r.notes } : {}),
-          ...(this.ownerPaid() && r.amount! < 0 ? { owner_paid: true } : {}),
+          ...((this.ownerPaid() || r.paidPersonally) && r.amount! < 0 ? { owner_paid: true } : {}),
           external_id: r.externalId,
           source: 'upload' as const,
           import_batch_id: batch.id,
