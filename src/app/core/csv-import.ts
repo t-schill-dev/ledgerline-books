@@ -12,6 +12,12 @@ export interface ColumnMap {
   flipSign: boolean;
   /** Optional free-text notes column; saved on the transaction as its notes (memo). */
   notes?: number | null;
+  /** Optional column naming the account or card (its name or last 4 digits). */
+  account?: number | null;
+  /** Optional "Paid From" column; a value containing "personal" marks the row as paid personally. */
+  paidFrom?: number | null;
+  /** Extra columns folded into the notes with their header as a label (purpose, attendees, client). */
+  moreNotes?: number[];
 }
 
 export interface ParsedCsv {
@@ -25,6 +31,10 @@ export interface ImportRow {
   description: string;
   /** Free text from the notes column, or null when there is none. */
   notes: string | null;
+  /** What the account column said, or null when there is no such column or it is blank. */
+  accountText: string | null;
+  /** The Paid From column said "personal". */
+  paidPersonally: boolean;
   amount: number | null;
   externalId: string;
   error: string | null;
@@ -58,6 +68,17 @@ export function guessColumns(header: string[]): ColumnMap {
   const debit = find('debit', 'withdrawal', 'money out');
   const credit = find('credit', 'deposit', 'money in');
   const notes = find('notes', 'note');
+  const account = find('card / account', 'account', 'card');
+  const paidFrom = find('paid from', 'paid by');
+  const moreNotes = h
+    .map((x, i) => ({ x, i }))
+    .filter(
+      ({ x, i }) =>
+        i !== notes &&
+        i !== account &&
+        /business purpose|purpose|who attended|attended|attendees|client|project/.test(x),
+    )
+    .map(({ i }) => i);
   const split = amount < 0 && debit >= 0 && credit >= 0;
   return {
     date: Math.max(0, date),
@@ -67,6 +88,9 @@ export function guessColumns(header: string[]): ColumnMap {
     credit: split ? credit : null,
     flipSign: false,
     notes: notes >= 0 && notes !== description ? notes : null,
+    account: account >= 0 && account !== description ? account : null,
+    paidFrom: paidFrom >= 0 ? paidFrom : null,
+    moreNotes,
   };
 }
 
@@ -99,7 +123,13 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
   return csv.rows.map((r, i) => {
     const date = parseDate(r[map.date] ?? '');
     const description = (r[map.description] ?? '').replace(/\s+/g, ' ').trim();
-    const notes = map.notes != null ? (r[map.notes] ?? '').replace(/\s+/g, ' ').trim() : '';
+    const clean = (i: number) => (r[i] ?? '').replace(/\s+/g, ' ').trim();
+    const extra = (map.moreNotes ?? [])
+      .filter((i) => i !== map.notes && clean(i))
+      .map((i) => `${csv.header[i]}: ${clean(i)}`);
+    const notes = [map.notes != null ? clean(map.notes) : '', ...extra].filter(Boolean).join(' · ');
+    const accountText = map.account != null ? clean(map.account) : '';
+    const paidPersonally = map.paidFrom != null && /personal/i.test(clean(map.paidFrom));
     let amount: number | null;
     if (map.amount != null) {
       amount = parseAmount(r[map.amount] ?? '');
@@ -121,8 +151,37 @@ export function readRows(csv: ParsedCsv, map: ColumnMap): ImportRow[] {
         : !description
           ? 'No description'
           : null;
-    return { line: i + 2, date, description, notes: notes || null, amount, externalId: `csv:${key}|${n}`, error };
+    return { line: i + 2, date, description, notes: notes || null, accountText: accountText || null, paidPersonally, amount, externalId: `csv:${key}|${n}`, error };
   });
+}
+
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Finds the existing account a file row names: by exact name, then by last 4 digits (a card or
+ * account number), then by a name contained in the text or the text in a name. Returns null when
+ * nothing matches or more than one account does.
+ */
+export function matchAccount(
+  text: string | null,
+  accounts: { id: string; name: string; mask_last4: string | null }[],
+): string | null {
+  if (!text) return null;
+  const t = norm(text);
+  if (!t) return null;
+  const one = (xs: { id: string }[]) => (xs.length === 1 ? xs[0].id : null);
+  const exact = accounts.filter((a) => norm(a.name) === t);
+  if (exact.length) return one(exact);
+  const digits = (text.match(/\d{4,}/g) ?? []).map((d) => d.slice(-4));
+  if (digits.length) {
+    const byLast4 = accounts.filter((a) => a.mask_last4 && digits.includes(a.mask_last4));
+    if (byLast4.length) return one(byLast4);
+  }
+  const loose = accounts.filter((a) => {
+    const n = norm(a.name);
+    return n.length >= 3 && (t.includes(n) || n.includes(t));
+  });
+  return one(loose);
 }
 
 /** The bits of an existing transaction the duplicate check needs. */

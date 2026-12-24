@@ -15,6 +15,7 @@ import {
   ColumnMap,
   findPossibleDuplicate,
   guessColumns,
+  matchAccount,
   KnownTxn,
   PossibleDuplicate,
   ImportRow,
@@ -29,6 +30,8 @@ import { slug } from '../core/filing';
 import { CategorySelect } from './category-select';
 import { Modal } from './modal';
 import { Toast } from './toast.service';
+
+const NO_ACCOUNT_NAME = 'No account (to sort)';
 
 interface PreviewRow extends ImportRow {
   payee: string;
@@ -157,8 +160,32 @@ export class ImportDialog implements OnInit {
         saved.credit ?? 0,
       ) < csv.header.length;
     this.savedMap.set(!!usable);
-    this.map.set(usable ? saved : guessColumns(csv.header));
+    const guess = guessColumns(csv.header);
+    // A map saved before these options existed gets them from the header names.
+    this.map.set(
+      usable
+        ? {
+            ...saved,
+            notes: 'notes' in saved ? saved.notes : guess.notes,
+            account: 'account' in saved ? saved.account : guess.account,
+            paidFrom: 'paidFrom' in saved ? saved.paidFrom : guess.paidFrom,
+            moreNotes: 'moreNotes' in saved ? saved.moreNotes : guess.moreNotes,
+          }
+        : guess,
+    );
     this.step.set(2);
+  }
+
+  /** The extra columns (purpose, attendees, client) found from the header names. */
+  protected moreNotesGuess(): number[] {
+    return guessColumns(this.csv()!.header).moreNotes ?? [];
+  }
+
+  protected moreNotesNames(): string {
+    const h = this.csv()!.header;
+    return this.moreNotesGuess()
+      .map((i) => h[i])
+      .join(', ');
   }
 
   protected setMap(patch: Partial<ColumnMap>): void {
@@ -178,7 +205,7 @@ export class ImportDialog implements OnInit {
     );
   }
 
-  protected buildPreview(): void {
+  protected async buildPreview(): Promise<void> {
     const acct = this.account();
     if (!acct) return this.error.set('Choose the account these transactions belong to.');
     const rows = readRows(this.csv()!, this.map()!);
@@ -190,8 +217,15 @@ export class ImportDialog implements OnInit {
     );
     this.knownTxns = this.store.transactions().filter((t) => !t.deleted_at && !t.excluded_at);
     const history = this.store.ledger();
+    // With an account column, each row goes to the account it names. Blank or unknown ones go to
+    // a "No account (to sort)" account until they are reviewed and moved.
+    const m = this.map()!;
+    const accts = this.store.accounts();
+    const named = (r: ImportRow) => (m.account != null ? matchAccount(r.accountText, accts) : acct);
+    const noAccount = rows.some((r) => !named(r)) ? await this.noAccountId() : acct;
     this.preview.set(
       rows.map((r) => {
+        const acct = named(r) ?? noAccount;
         const payee = r.description ? payeeFromDescription(r.description) : '';
         const s = r.error
           ? null
@@ -259,6 +293,20 @@ export class ImportDialog implements OnInit {
         };
       }),
     );
+  }
+
+  /** The catch-all account for rows whose account is blank or unknown; made the first time it is needed. */
+  private async noAccountId(): Promise<string> {
+    const found = this.store.accounts().find((a) => a.name === NO_ACCOUNT_NAME);
+    if (found) return found.id;
+    const a = await this.store.addAccount({
+      name: NO_ACCOUNT_NAME,
+      type: 'checking',
+      source: 'manual',
+      opening_balance: 0,
+      is_active: true,
+    });
+    return a.id;
   }
 
   /** Exact twins are handled by the "already imported" rule; the rest are checked by amount. */
@@ -338,7 +386,7 @@ export class ImportDialog implements OnInit {
           description_raw: r.description,
           payee_name: r.payee,
           ...(r.notes ? { memo: r.notes } : {}),
-          ...(this.ownerPaid() && r.amount! < 0 ? { owner_paid: true } : {}),
+          ...((this.ownerPaid() || r.paidPersonally) && r.amount! < 0 ? { owner_paid: true } : {}),
           external_id: r.externalId,
           source: 'upload' as const,
           import_batch_id: batch.id,

@@ -97,6 +97,32 @@
             </select>
           </div>
           <div class="field">
+            <label for="mAcct">Account (optional)</label>
+            <select
+              id="mAcct"
+              [ngModel]="m.account ?? -1"
+              (ngModelChange)="setMap({ account: +$event < 0 ? null : +$event })"
+            >
+              <option [ngValue]="-1">Use the account chosen above</option>
+              @for (h of csv()!.header; track $index) {
+                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="mPaid">Paid from (optional)</label>
+            <select
+              id="mPaid"
+              [ngModel]="m.paidFrom ?? -1"
+              (ngModelChange)="setMap({ paidFrom: +$event < 0 ? null : +$event })"
+            >
+              <option [ngValue]="-1">Don't read it</option>
+              @for (h of csv()!.header; track $index) {
+                <option [ngValue]="$index">{{ h || 'Column ' + ($index + 1) }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
             <label for="mMode">Amounts are in</label>
             <select
               id="mMode"
@@ -139,6 +165,22 @@
             </div>
           }
         </div>
+        @if (m.account != null) {
+          <p class="sub">
+            Rows are matched to your accounts by name or last 4 digits. Blank or unknown ones go to
+            "No account (to sort)" until you move them.
+          </p>
+        }
+        @if (moreNotesGuess().length) {
+          <label class="row" style="font-size: 13px"
+            ><input
+              type="checkbox"
+              [ngModel]="!!m.moreNotes?.length"
+              (ngModelChange)="setMap({ moreNotes: $event ? moreNotesGuess() : [] })"
+            />
+            Also add to notes: {{ moreNotesNames() }}</label
+          >
+        }
         <label class="row" style="font-size: 13px"
           ><input
             type="checkbox"
