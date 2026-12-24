@@ -79,6 +79,8 @@ export class Dashboard {
   protected readonly months = computed(() =>
     this.totals().byMonth.slice(0, Number(this.asOf.slice(5, 7))),
   );
+  protected readonly owed = this.store.owed;
+  protected readonly owedTotal = computed(() => this.owed().reduce((s, t) => s - t.amount, 0));
   protected readonly slide = signal(0);
   protected readonly timeframe = signal<Timeframe>('ytd');
   protected readonly timeframes: [Timeframe, string][] = [

@@ -489,6 +489,33 @@ export class BooksStore {
     return t;
   }
 
+  /** Marks charges as paid personally (owed back until reimbursed), or clears that. */
+  async setOwnerPaid(ids: string[], ownerPaid: boolean): Promise<void> {
+    for (const id of ids) {
+      await this.updateTransaction(id, {
+        owner_paid: ownerPaid,
+        ...(ownerPaid ? {} : { reimbursed_by: null }),
+      });
+    }
+  }
+
+  /** Records that a repayment transaction paid back these personally paid charges. */
+  async linkReimbursement(repaymentId: string, expenseIds: string[]): Promise<void> {
+    for (const id of expenseIds) {
+      await this.updateTransaction(id, { owner_paid: true, reimbursed_by: repaymentId });
+    }
+  }
+
+  /** Undoes a reimbursement link: the charge is owed again. */
+  unlinkReimbursement(expenseId: string): Promise<Transaction> {
+    return this.updateTransaction(expenseId, { reimbursed_by: null });
+  }
+
+  /** Personally paid charges the business has not repaid yet. */
+  readonly owed = computed(() =>
+    this.ledger().filter((t) => t.owner_paid && !t.reimbursed_by && t.amount < 0),
+  );
+
   /** Puts a filed transaction back in the review queue. */
   sendToReview(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { review_status: 'needs_review' });

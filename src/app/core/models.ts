@@ -134,6 +134,10 @@ export interface Transaction {
   excluded_at?: string | null;
   /** Marked by the owner as a regular charge or deposit; listed on the Recurring tab. */
   is_recurring?: boolean;
+  /** Paid from a personal account or card, so the business owes it back until reimbursed. */
+  owner_paid?: boolean;
+  /** The repayment transaction (an Owner draw) that paid this one back; null while still owed. */
+  reimbursed_by?: Id | null;
   created_at: string;
 }
 
