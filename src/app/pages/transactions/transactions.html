@@ -18,11 +18,9 @@
   >
     <app-icon name="share-import" />
   </button>
-  @if (kind() !== 'recurring') {
-    <button class="btn primary" type="button" (click)="adding.set(true)">
-      <app-icon class="lead" name="plus" />Add {{ addLabel() }}
-    </button>
-  }
+  <button class="btn primary" type="button" (click)="adding.set(true)">
+    <app-icon class="lead" name="plus" />Add transaction
+  </button>
 </app-page-head>
 <nav class="row" aria-label="Transaction type" style="gap: 8px; margin-bottom: 12px">
   <a

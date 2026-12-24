@@ -59,14 +59,11 @@ export class Transactions {
           ? 'Recurring'
           : 'Expenses',
   );
-  /** The Recurring tab has no Add button; this keeps the dialog's type simple. */
+  /** The dialog opens on the current tab's type (Recurring opens on Expense); it can be changed there. */
   protected readonly addKind = computed<'income' | 'expense' | 'transfer'>(() => {
     const k = this.kind();
     return k === 'recurring' ? 'expense' : k;
   });
-  protected readonly addLabel = computed(() =>
-    this.kind() === 'income' ? 'income' : this.kind() === 'transfer' ? 'transfer' : 'expense',
-  );
 
   /** True when the transaction's category is one that only moves money around. */
   private isTransfer(categoryId: string | null): boolean {
