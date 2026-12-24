@@ -2,6 +2,7 @@ import systemCategories from '../data/categories.generated.json';
 import taxRows from '../data/tax-parameters.generated.json';
 import { Category, TaxParameter, Transaction, TransactionSplit } from './models';
 import {
+  breakdown,
   estimatedPayments,
   estimateTax,
   incomeTax,
@@ -12,6 +13,7 @@ import {
   scheduleC,
   seTax,
   taxParams as taxParamsFor,
+  timeframeStart,
   vendors1099,
   yearTotals,
 } from './tax';
@@ -504,5 +506,32 @@ describe('quarterly export', () => {
     expect(out[1]).toEqual(['Q2 2026', '2026-06-15', '5000.00', '0.00', '5000.00', 'Past due']);
     expect(out[4]).toEqual(['Total', '', '20000.00', '5000.00', '15000.00', '']);
     expect(out.at(-1)![0]).toMatch(/CPA to review/);
+  });
+});
+
+describe('breakdown and timeframes', () => {
+  it('computes window starts', () => {
+    expect(timeframeStart('month', '2026-12-24')).toBe('2026-12-01');
+    expect(timeframeStart('quarter', '2026-11-05')).toBe('2026-10-01');
+    expect(timeframeStart('ytd', '2026-12-24')).toBe('2026-01-01');
+    expect(timeframeStart('last12', '2026-12-24')).toBe('2026-01-01');
+    expect(timeframeStart('last12', '2026-03-10')).toBe('2025-04-01');
+  });
+
+  it('groups income by payee and expenses by category inside the window', () => {
+    const l = [
+      txn('2026-12-02', 10000, 'revenue', { payee_name: 'Client A' }),
+      txn('2026-12-09', 5000, 'revenue', { payee_name: 'Client A' }),
+      txn('2026-12-10', 2500, 'revenue', { payee_name: 'Client B' }),
+      txn('2026-11-30', 9999, 'revenue', { payee_name: 'Client C' }),
+      txn('2026-12-11', -4000, 'software'),
+    ];
+    const b = breakdown(l, categories, '2026-12-01', '2026-12-31');
+    expect(b.income).toEqual([
+      { label: 'Client A', amount: 15000 },
+      { label: 'Client B', amount: 2500 },
+    ]);
+    expect(b.expenses.length).toBe(1);
+    expect(b.expenses[0].amount).toBe(4000);
   });
 });
