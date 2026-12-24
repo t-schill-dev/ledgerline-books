@@ -31,7 +31,15 @@
         <span
           >Signed in as <b>{{ u.email }}</b></span
         >
-        <button class="btn sm" type="button" (click)="signOut()">Sign out</button>
+        <button
+          class="btn icon sm"
+          type="button"
+          (click)="signOut()"
+          aria-label="Sign out"
+          title="Sign out"
+        >
+          <app-icon name="logout" />
+        </button>
       }
     </div>
   </aside>

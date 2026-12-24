@@ -262,6 +262,18 @@ a.btn {
   color: var(--accent-fg);
   border-color: var(--accent);
 }
+.btn.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+}
+.btn.icon.sm {
+  padding: 5px;
+}
+.btn .lead {
+  margin-right: 6px;
+}
 .btn.sm {
   padding: 4px 9px;
   font-size: 13px;
@@ -1181,7 +1193,12 @@ fieldset.plain {
 }
 
 /* Row action menu ("…") in transaction lists. */
-.row-menu-cell { position: relative; width: 1%; white-space: nowrap; text-align: right; }
+.row-menu-cell {
+  position: relative;
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
 .row-menu {
   position: absolute;
   right: 0;
@@ -1195,7 +1212,10 @@ fieldset.plain {
   border-radius: 8px;
   box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
 }
-.row-menu .btn { justify-content: flex-start; width: 100%; }
+.row-menu .btn {
+  justify-content: flex-start;
+  width: 100%;
+}
 
 /* Sortable column headings and the select column in transaction lists. */
 .sort-btn {
@@ -1207,10 +1227,20 @@ fieldset.plain {
   font: inherit;
   color: inherit;
 }
-.sort-btn:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
-.sort-btn span { opacity: 0.55; font-size: 11px; }
-th[aria-sort] .sort-btn span { opacity: 1; }
-.sel-col { width: 1%; }
+.sort-btn:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+.sort-btn span {
+  opacity: 0.55;
+  font-size: 11px;
+}
+th[aria-sort] .sort-btn span {
+  opacity: 1;
+}
+.sel-col {
+  width: 1%;
+}
 
 /* Dashboard chart carousel */
 .split-bars {
@@ -1261,4 +1291,14 @@ th[aria-sort] .sort-btn span { opacity: 1; }
 }
 .map-tbl select {
   max-width: 100%;
+}
+
+.pill app-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.btn.ghost.sm app-icon svg,
+.btn.primary app-icon svg {
+  width: 16px;
+  height: 16px;
 }

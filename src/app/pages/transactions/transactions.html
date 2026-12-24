@@ -1,11 +1,26 @@
 <app-page-head title="Transactions" [sub]="subtitle()">
-  <button class="btn" type="button" (click)="export()" [disabled]="!rows().length">
-    Export CSV
+  <button
+    class="btn icon"
+    type="button"
+    (click)="export()"
+    [disabled]="!rows().length"
+    aria-label="Export CSV"
+    title="Export CSV"
+  >
+    <app-icon name="download" />
   </button>
-  <button class="btn" type="button" (click)="importing.set(true)">Import CSV</button>
+  <button
+    class="btn icon"
+    type="button"
+    (click)="importing.set(true)"
+    aria-label="Import CSV"
+    title="Import CSV"
+  >
+    <app-icon name="upload" />
+  </button>
   @if (kind() !== 'recurring') {
     <button class="btn primary" type="button" (click)="adding.set(true)">
-      Add {{ addLabel() }}
+      <app-icon class="lead" name="plus" />Add {{ addLabel() }}
     </button>
   }
 </app-page-head>
@@ -15,28 +30,28 @@
     [class.primary]="kind() === 'income'"
     routerLink="/transactions/income"
     [attr.aria-current]="kind() === 'income' ? 'page' : null"
-    >Income</a
+    ><app-icon class="lead" name="income" />Income</a
   >
   <a
     class="btn"
     [class.primary]="kind() === 'expense'"
     routerLink="/transactions/expenses"
     [attr.aria-current]="kind() === 'expense' ? 'page' : null"
-    >Expenses</a
+    ><app-icon class="lead" name="expenses" />Expenses</a
   >
   <a
     class="btn"
     [class.primary]="kind() === 'transfer'"
     routerLink="/transactions/transfers"
     [attr.aria-current]="kind() === 'transfer' ? 'page' : null"
-    >Transfers</a
+    ><app-icon class="lead" name="transfer" />Transfers</a
   >
   <a
     class="btn"
     [class.primary]="kind() === 'recurring'"
     routerLink="/transactions/recurring"
     [attr.aria-current]="kind() === 'recurring' ? 'page' : null"
-    >Recurring</a
+    ><app-icon class="lead" name="repeat" />Recurring</a
   >
 </nav>
 <div class="panel">

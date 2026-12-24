@@ -11,6 +11,7 @@ import { Router } from '@angular/router';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
 import { TxnDrawer } from '../../shared/txn-drawer';
+import { Icon } from '../../layout/icon';
 import { TxnTable } from '../../shared/txn-table';
 
 @Component({
@@ -24,6 +25,7 @@ import { TxnTable } from '../../shared/txn-table';
     TxnTable,
     TxnDrawer,
     ImportDialog,
+    Icon,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './account-detail.html',
