@@ -67,7 +67,9 @@ const GROUPS: { kind: CategoryGroup; label: string }[] = [
         [ngModel]="value()"
         (ngModelChange)="choose($event)"
       >
-        @if (!value()) {
+        @if (allOption()) {
+          <option [ngValue]="null">{{ allOption() }}</option>
+        } @else if (!value()) {
           <option [ngValue]="null">Choose a category</option>
         }
         @if (recentItems().length) {
@@ -101,6 +103,8 @@ export class CategorySelect {
   readonly label = input('Category');
   /** Put income or expense categories first for the sign of the amount. */
   readonly preferKind = input<'income' | 'expense' | 'transfer' | null>(null);
+  /** Filter use: a first option for "no category chosen", such as "All categories". */
+  readonly allOption = input('');
   /** Review only: list the last five categories picked there in a "Recent" group on top. */
   readonly showRecent = input(false);
   protected readonly open = signal(false);

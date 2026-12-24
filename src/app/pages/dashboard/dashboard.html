@@ -40,6 +40,16 @@
     <span class="lbl">Net profit</span><span class="val">{{ money0(totals().profit) }}</span>
     <span class="note">Income minus deductible expenses, Schedule C line 31, estimated</span>
   </div>
+  @if (owed().length) {
+    <div class="panel kpi">
+      <span class="lbl">Owed to you</span><span class="val">{{ money0(owedTotal()) }}</span>
+      <span class="note"
+        >{{ owed().length }} personally paid
+        {{ owed().length === 1 ? 'expense' : 'expenses' }} not reimbursed yet.
+        <a routerLink="/transactions/expenses">See them</a></span
+      >
+    </div>
+  }
   <div class="panel kpi">
     <span class="lbl">Cash on hand</span><span class="val">{{ money0(cash()) }}</span>
     <span class="note"

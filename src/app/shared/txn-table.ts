@@ -97,6 +97,13 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                   @if (t.is_recurring) {
                     <span class="pill info">Recurring</span>
                   }
+                  @if (t.owner_paid) {
+                    @if (t.reimbursed_by) {
+                      <span class="pill ok">Reimbursed</span>
+                    } @else {
+                      <span class="pill warn">Not reimbursed</span>
+                    }
+                  }
                   @if (t.memo) {
                     <span
                       class="note-flag"
@@ -179,6 +186,46 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                           >
                             {{ t.is_recurring ? 'Not recurring' : 'Mark as recurring' }}
                           </button>
+                          @if (t.amount < 0) {
+                            <button
+                              class="btn ghost sm"
+                              type="button"
+                              role="menuitem"
+                              title="Paid from a personal account or card; the business owes it back"
+                              (click)="
+                                $event.stopPropagation();
+                                menuFor.set(null);
+                                ownerPaidChanged.emit({ id: t.id, value: !t.owner_paid })
+                              "
+                            >
+                              {{ t.owner_paid ? 'Not paid personally' : 'Mark as paid personally' }}
+                            </button>
+                          }
+                          @if (t.owner_paid && t.reimbursed_by) {
+                            <button
+                              class="btn ghost sm"
+                              type="button"
+                              role="menuitem"
+                              (click)="
+                                $event.stopPropagation(); menuFor.set(null); unreimbursed.emit(t.id)
+                              "
+                            >
+                              Mark as not reimbursed
+                            </button>
+                          }
+                          @if (t.amount < 0) {
+                            <button
+                              class="btn ghost sm"
+                              type="button"
+                              role="menuitem"
+                              title="This transaction repaid personally paid expenses"
+                              (click)="
+                                $event.stopPropagation(); menuFor.set(null); linkRepayment.emit(t.id)
+                              "
+                            >
+                              Link reimbursed expenses
+                            </button>
+                          }
                           <button
                             class="btn ghost sm"
                             type="button"
@@ -244,6 +291,10 @@ export class TxnTable {
   readonly sentToReview = output<string>();
   readonly restored = output<string>();
   readonly recurringChanged = output<{ id: string; value: boolean }>();
+  readonly ownerPaidChanged = output<{ id: string; value: boolean }>();
+  readonly unreimbursed = output<string>();
+  /** Opens the dialog that links personally paid expenses to this repayment. */
+  readonly linkRepayment = output<string>();
   /** True when the list shows excluded transactions (menu offers Restore instead of Exclude). */
   readonly excludedView = input(false);
   protected readonly store = inject(BooksStore);

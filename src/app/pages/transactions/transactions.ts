@@ -7,6 +7,8 @@ import { downloadCsv } from '../../core/csv-export';
 import { money, today } from '../../core/format';
 import { postings } from '../../core/splits';
 import { PageHead } from '../../layout/page-head';
+import { CategorySelect } from '../../shared/category-select';
+import { ReimburseDialog } from '../../shared/reimburse-dialog';
 import { AddTxnDialog } from '../../shared/add-txn-dialog';
 import { ImportDialog } from '../../shared/import-dialog';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -17,7 +19,17 @@ import { Toast } from '../../shared/toast.service';
 /** Transactions page: an Income and Expenses switch (route data "kind"), filters, export, delete and the detail drawer. */
 @Component({
   selector: 'app-transactions',
-  imports: [FormsModule, RouterLink, PageHead, TxnTable, TxnDrawer, AddTxnDialog, ImportDialog],
+  imports: [
+    FormsModule,
+    RouterLink,
+    PageHead,
+    TxnTable,
+    TxnDrawer,
+    AddTxnDialog,
+    ImportDialog,
+    CategorySelect,
+    ReimburseDialog,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './transactions.html',
 })
@@ -33,6 +45,8 @@ export class Transactions {
   protected readonly adding = signal(false);
   protected readonly importing = signal(false);
   protected readonly showExcluded = signal(false);
+  protected readonly reimbFilter = signal<'all' | 'owed' | 'paid'>('all');
+  protected readonly linking = signal<string | null>(null);
 
   protected readonly title = computed(() =>
     this.kind() === 'income'
@@ -68,6 +82,14 @@ export class Transactions {
     this.toast.show(e.value ? 'Marked as recurring' : 'No longer recurring');
   }
 
+  protected async setOwnerPaid(e: { id: string; value: boolean }): Promise<void> {
+    await this.store.setOwnerPaid([e.id], e.value);
+  }
+
+  protected async unreimburse(id: string): Promise<void> {
+    await this.store.unlinkReimbursement(id);
+  }
+
   protected async sendToReview(id: string): Promise<void> {
     await this.store.sendToReview(id);
     this.toast.show('Sent to Review');
@@ -87,17 +109,6 @@ export class Transactions {
   }
   protected readonly years = computed(() =>
     [...new Set(this.store.ledger().map((t) => t.txn_date.slice(0, 4)))].sort().reverse(),
-  );
-  protected readonly categories = computed(() =>
-    this.store.activeCategories().filter((c) => {
-      const g = categoryGroup(c);
-      if (this.kind() === 'transfer') return g === 'transfer';
-      if (this.kind() === 'recurring') return true;
-      return (
-        c.kind === 'non_pl' ||
-        (this.kind() === 'income' ? c.kind === 'income' : c.kind === 'expense' || c.kind === 'cogs')
-      );
-    }),
   );
   /** Ids of split transactions that have a line in the chosen category. */
   private readonly splitMatches = computed(() => {
@@ -120,6 +131,10 @@ export class Transactions {
             ? this.isTransfer(t.category_id)
             : (this.kind() === 'income' ? t.amount > 0 : t.amount < 0) &&
               !this.isTransfer(t.category_id)) &&
+        (this.reimbFilter() === 'all' ||
+          (this.reimbFilter() === 'owed'
+            ? !!t.owner_paid && !t.reimbursed_by
+            : !!t.owner_paid && !!t.reimbursed_by)) &&
         (this.yearFilter() === 'all' || t.txn_date.startsWith(this.yearFilter())) &&
         (this.categoryFilter() === 'all' ||
           (t.is_split ? inSplit.has(t.id) : t.category_id === this.categoryFilter())) &&

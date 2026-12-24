@@ -73,6 +73,8 @@ export class ImportDialog implements OnInit {
   protected readonly preview = signal<PreviewRow[]>([]);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  /** These rows were paid from a personal account or card and are owed back by the business. */
+  protected readonly ownerPaid = signal(false);
   protected readonly dragging = signal(false);
   protected readonly savedMap = signal(false);
   protected readonly accountName = computed(() => {
@@ -336,6 +338,7 @@ export class ImportDialog implements OnInit {
           description_raw: r.description,
           payee_name: r.payee,
           ...(r.notes ? { memo: r.notes } : {}),
+          ...(this.ownerPaid() && r.amount! < 0 ? { owner_paid: true } : {}),
           external_id: r.externalId,
           source: 'upload' as const,
           import_batch_id: batch.id,
