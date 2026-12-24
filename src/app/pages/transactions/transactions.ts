@@ -6,6 +6,7 @@ import { categoryGroup } from '../../core/categories';
 import { downloadCsv } from '../../core/csv-export';
 import { money, today } from '../../core/format';
 import { postings } from '../../core/splits';
+import { Icon } from '../../layout/icon';
 import { PageHead } from '../../layout/page-head';
 import { CategorySelect } from '../../shared/category-select';
 import { ReimburseDialog } from '../../shared/reimburse-dialog';
@@ -29,6 +30,7 @@ import { Toast } from '../../shared/toast.service';
     ImportDialog,
     CategorySelect,
     ReimburseDialog,
+    Icon,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './transactions.html',

@@ -32,6 +32,8 @@ import { Modal } from './modal';
 import { Toast } from './toast.service';
 
 const NO_ACCOUNT_NAME = 'No account (to sort)';
+/** Stands in for the catch-all account in the preview until it is made, which happens on Import. */
+const PENDING_NO_ACCOUNT = '__no_account__';
 
 interface PreviewRow extends ImportRow {
   payee: string;
@@ -100,6 +102,11 @@ export class ImportDialog implements OnInit {
     () => this.good().filter((r) => r.decision === 'reject').length,
   );
   protected readonly accountList = computed(() => this.store.accounts().filter((a) => a.is_active));
+  protected readonly PENDING_NO_ACCOUNT = PENDING_NO_ACCOUNT;
+  /** True when the catch-all account is not made yet, so the row menus offer it as a stand-in. */
+  protected readonly bucketPending = computed(
+    () => !this.store.accounts().some((a) => a.name === NO_ACCOUNT_NAME),
+  );
   protected readonly matched = computed(
     () =>
       this.good().filter((r) => !r.duplicate && (r.how === 'rule' || r.how === 'past_match'))
@@ -387,7 +394,8 @@ export class ImportDialog implements OnInit {
     const m = this.map()!;
     const accts = this.store.accounts();
     const named = (r: ImportRow) => (m.account != null ? matchAccount(r.accountText, accts) : acct);
-    const noAccount = rows.some((r) => !named(r)) ? await this.noAccountId() : acct;
+    const noAccount =
+      this.store.accounts().find((a) => a.name === NO_ACCOUNT_NAME)?.id ?? PENDING_NO_ACCOUNT;
     this.preview.set(
       rows.map((r) => {
         const acct = named(r) ?? noAccount;
@@ -532,10 +540,12 @@ export class ImportDialog implements OnInit {
   protected async commit(): Promise<void> {
     const rows = this.toImport();
     const acct = this.account()!;
+    const makeBucket = rows.some((r) => r.accountId === PENDING_NO_ACCOUNT);
     if (!rows.length)
       return this.error.set('Nothing to import. Every row is a duplicate or unchecked.');
     this.busy.set(true);
     try {
+      const bucketId = makeBucket ? await this.noAccountId() : '';
       const batch = await this.store.recordImport({
         account_id: acct,
         format: 'csv',
@@ -549,7 +559,7 @@ export class ImportDialog implements OnInit {
       });
       const created = await this.store.addTransactions(
         rows.map((r) => ({
-          account_id: r.accountId,
+          account_id: r.accountId === PENDING_NO_ACCOUNT ? bucketId : r.accountId,
           txn_date: r.date!,
           amount: r.amount!,
           description_raw: r.description,

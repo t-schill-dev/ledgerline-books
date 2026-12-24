@@ -95,13 +95,15 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                 <td class="desc">
                   {{ t.payee_name || t.description_raw }}
                   @if (t.is_recurring) {
-                    <span class="pill info">Recurring</span>
+                    <span class="pill info" role="img" aria-label="Recurring" title="Recurring"
+                      ><app-icon name="repeat"
+                    /></span>
                   }
                   @if (t.owner_paid) {
                     @if (t.reimbursed_by) {
-                      <span class="pill ok">Reimbursed</span>
+                      <span class="pill ok"><app-icon name="check" />Reimbursed</span>
                     } @else {
-                      <span class="pill warn">Not reimbursed</span>
+                      <span class="pill warn"><app-icon name="clock" />Not reimbursed</span>
                     }
                   }
                   @if (t.memo) {
@@ -117,7 +119,7 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                 </td>
                 <td class="hide-sm">
                   @if (t.review_status === 'needs_review') {
-                    <span class="pill warn">Needs review</span>
+                    <span class="pill warn"><app-icon name="alert" />Needs review</span>
                   } @else if (t.is_split) {
                     <span class="pill info"
                       >Split · {{ store.splitsFor(t.id).length }} categories</span
@@ -220,7 +222,9 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                               role="menuitem"
                               title="This transaction repaid personally paid expenses"
                               (click)="
-                                $event.stopPropagation(); menuFor.set(null); linkRepayment.emit(t.id)
+                                $event.stopPropagation();
+                                menuFor.set(null);
+                                linkRepayment.emit(t.id)
                               "
                             >
                               Link reimbursed expenses

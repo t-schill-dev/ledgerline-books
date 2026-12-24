@@ -177,6 +177,9 @@
           @for (a of accountList(); track a.id) {
             <option [value]="a.id">{{ store.accountLabel(a.id) }}</option>
           }
+          @if (bucketPending()) {
+            <option [value]="PENDING_NO_ACCOUNT">No account (to sort)</option>
+          }
         </select>
       </div>
       <div class="row">
@@ -267,6 +270,9 @@
                   >
                     @for (a of accountList(); track a.id) {
                       <option [value]="a.id">{{ store.accountLabel(a.id) }}</option>
+                    }
+                    @if (bucketPending()) {
+                      <option [value]="PENDING_NO_ACCOUNT">No account (to sort)</option>
                     }
                   </select>
                 </td>
