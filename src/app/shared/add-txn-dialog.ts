@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../core/books.store';
-import { today } from '../core/format';
+import { money, today } from '../core/format';
 import { CategorySelect } from './category-select';
 import { Modal } from './modal';
 import { Toast } from './toast.service';
@@ -37,11 +37,13 @@ import { Toast } from './toast.service';
         ><input
           id="tAmt"
           type="number"
-          min="0"
           step="0.01"
           placeholder="0.00"
           [(ngModel)]="amount"
+          aria-describedby="tAmtHint"
+          (blur)="applySign()"
         />
+        <small id="tAmtHint" style="color: var(--muted)">{{ savedAs() }}</small>
       </div>
       <div class="field" style="grid-column: 1 / -1">
         <label for="tAcct">Account</label>
@@ -62,7 +64,7 @@ import { Toast } from './toast.service';
       @if (type() === 'transfer') {
         <div class="field">
           <label for="tDir">Direction</label>
-          <select id="tDir" [(ngModel)]="moneyIn">
+          <select id="tDir" [ngModel]="moneyIn" (ngModelChange)="moneyIn = $event; applySign()">
             <option [ngValue]="false">Money out of this account</option>
             <option [ngValue]="true">Money into this account</option>
           </select>
@@ -114,8 +116,28 @@ export class AddTxnDialog implements OnInit {
     return '';
   }
 
+  /** Show the typed amount with the sign it will be saved with (expense and money out are negative). */
+  protected applySign(): void {
+    const n = Math.abs(Number(this.amount));
+    if (!n) return;
+    const out = this.type() === 'expense' || (this.type() === 'transfer' && !this.moneyIn);
+    this.amount = out ? -n : n;
+  }
+
+  /** What will be stored for the typed amount: the type decides the sign, not the typing. */
+  protected savedAs(): string {
+    const amt = Math.abs(Number(this.amount));
+    const out = this.type() === 'expense' || (this.type() === 'transfer' && !this.moneyIn);
+    if (!amt)
+      return out
+        ? 'Type the amount without a sign. It is saved as money out.'
+        : 'Type the amount without a sign. It is saved as money in.';
+    return `Saved as ${money(out ? -amt : amt, true)} (${out ? 'money out' : 'money in'})`;
+  }
+
   protected setType(t: 'income' | 'expense' | 'transfer'): void {
     this.type.set(t);
+    this.applySign();
     this.categoryId = this.defaultCategory();
   }
 
@@ -132,11 +154,7 @@ export class AddTxnDialog implements OnInit {
   }
 
   protected async save(): Promise<void> {
-    const amt = Number(this.amount);
-    if (amt < 0)
-      return this.error.set(
-        'Enter the amount as a positive number. The type decides whether it counts as money in or out.',
-      );
+    const amt = Math.abs(Number(this.amount));
     if (!amt) return this.error.set('Enter an amount greater than zero.');
     if (!this.accountId) return this.error.set('Add an account first.');
     const mismatch = this.categoryMismatch();
