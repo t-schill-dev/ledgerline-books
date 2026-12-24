@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { Icon } from '../../layout/icon';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
@@ -20,10 +21,12 @@ import { Toast } from '../../shared/toast.service';
  */
 @Component({
   selector: 'app-reconcile',
-  imports: [FormsModule, RouterLink, PageHead],
+  imports: [FormsModule, Icon, RouterLink, PageHead],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<div>
-      <a class="btn ghost sm" [routerLink]="['/accounts', id()]">← Back to the account</a>
+      <a class="btn ghost sm" [routerLink]="['/accounts', id()]"
+        ><app-icon class="lead" name="back" />Back to the account</a
+      >
     </div>
     @if (account(); as a) {
       <app-page-head
