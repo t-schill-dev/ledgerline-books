@@ -243,7 +243,8 @@ export interface BreakdownRow {
 
 /**
  * Money in by source (the payee, so a client or payer) and money out by category,
- * for reviewed transactions between two dates. Refunds reduce the row they belong to.
+ * for reviewed transactions between two dates. Counts deposits and payments only, the same as the
+ * Income and Expenses tiles, so refunds and negative entries are not netted off.
  */
 export function breakdown(
   ledger: Transaction[],
@@ -261,9 +262,13 @@ export function breakdown(
     const c = byId.get(p.category_id ?? '');
     if (!c) continue;
     if (PL_INCOME.has(c.kind) && c.code !== 'interest_income') {
+      // Money in only, like the Income tile and the monthly chart; money taken back is not netted.
+      if (p.amount <= 0) continue;
       const k = (t.payee_name || t.description_raw || 'Other').trim() || 'Other';
       inc.set(k, (inc.get(k) ?? 0) + p.amount);
     } else if (PL_EXPENSE.has(c.kind)) {
+      // Money out only, like the Expenses tile and the monthly chart.
+      if (p.amount >= 0) continue;
       exp.set(c.name, (exp.get(c.name) ?? 0) - p.amount);
     }
   }
