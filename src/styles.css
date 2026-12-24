@@ -542,6 +542,101 @@ th.amt {
   background: var(--surface);
   max-width: 220px;
 }
+/* Review category chips and the search picker */
+.cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cat-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.cat-chip app-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.picker {
+  display: grid;
+  gap: 10px;
+}
+.picker-search {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+.picker-list {
+  max-height: 50vh;
+  overflow: auto;
+}
+.picker-head {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.picker-opt {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.picker-opt:hover,
+.picker-opt:focus-visible {
+  background: var(--surface-2);
+}
+.picker-opt.on {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.picker-opt small {
+  color: var(--faint);
+}
+@media (max-width: 760px) {
+  .modal-bg:has(.picker) {
+    place-items: end center;
+    padding: 0;
+  }
+  .modal-bg:has(.picker) .modal {
+    border-radius: 14px 14px 0 0;
+    max-height: 85vh;
+  }
+  .picker-list {
+    max-height: 55vh;
+  }
+}
 .acct-card {
   display: grid;
   gap: 8px;
