@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, model } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  model,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../core/books.store';
 import {
@@ -8,6 +16,8 @@ import {
   expenseSubgroup,
 } from '../core/categories';
 import { RecentCategories } from '../core/recent-categories';
+import { CategorySearchDialog } from './category-search-dialog';
+import { Icon } from '../layout/icon';
 
 const GROUPS: { kind: CategoryGroup; label: string }[] = [
   { kind: 'income', label: 'Income' },
@@ -20,39 +30,69 @@ const GROUPS: { kind: CategoryGroup; label: string }[] = [
 /** Category picker grouped by kind, showing each Schedule C line. */
 @Component({
   selector: 'app-category-select',
-  imports: [FormsModule],
+  imports: [FormsModule, CategorySearchDialog, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<select
-    [id]="selectId()"
-    [attr.aria-label]="label()"
-    [ngModel]="value()"
-    (ngModelChange)="choose($event)"
-  >
-    @if (!value()) {
-      <option [ngValue]="null">Choose a category</option>
-    }
-    @if (recentItems().length) {
-      <optgroup label="Recent">
-        @for (c of recentItems(); track c.id) {
-          <option [ngValue]="c.id">{{ c.name }}</option>
+  template: `@if (showRecent()) {
+      <div class="cat-chips" role="group" [attr.aria-label]="label()">
+        @for (c of chipItems(); track c.id) {
+          <button
+            type="button"
+            class="cat-chip"
+            [class.on]="c.id === value()"
+            [attr.aria-pressed]="c.id === value()"
+            (click)="choose(c.id)"
+          >
+            {{ c.name }}
+          </button>
         }
-      </optgroup>
-    }
-    @for (g of groups(); track g.kind) {
-      <optgroup [label]="g.label">
-        @for (c of g.items; track c.id) {
-          <option [ngValue]="c.id">
-            {{ c.name
-            }}{{
-              c.schedule_c_line && g.kind !== 'non_pl' && g.kind !== 'transfer'
-                ? ' · line ' + c.schedule_c_line
-                : ''
-            }}
-          </option>
+        <button type="button" class="cat-chip search" (click)="open.set(true)">
+          <app-icon name="search" />
+          {{ chipItems().length ? 'Other' : 'Choose a category' }}
+        </button>
+      </div>
+      @if (open()) {
+        <app-category-search-dialog
+          [groups]="groups()"
+          [recent]="recentItems()"
+          [value]="value()"
+          [forText]="label()"
+          (chosen)="open.set(false); choose($event)"
+          (closed)="open.set(false)"
+        />
+      }
+    } @else {
+      <select
+        [id]="selectId()"
+        [attr.aria-label]="label()"
+        [ngModel]="value()"
+        (ngModelChange)="choose($event)"
+      >
+        @if (!value()) {
+          <option [ngValue]="null">Choose a category</option>
         }
-      </optgroup>
-    }
-  </select>`,
+        @if (recentItems().length) {
+          <optgroup label="Recent">
+            @for (c of recentItems(); track c.id) {
+              <option [ngValue]="c.id">{{ c.name }}</option>
+            }
+          </optgroup>
+        }
+        @for (g of groups(); track g.kind) {
+          <optgroup [label]="g.label">
+            @for (c of g.items; track c.id) {
+              <option [ngValue]="c.id">
+                {{ c.name
+                }}{{
+                  c.schedule_c_line && g.kind !== 'non_pl' && g.kind !== 'transfer'
+                    ? ' · line ' + c.schedule_c_line
+                    : ''
+                }}
+              </option>
+            }
+          </optgroup>
+        }
+      </select>
+    }`,
   styles: ':host{display:contents}',
 })
 export class CategorySelect {
@@ -63,6 +103,7 @@ export class CategorySelect {
   readonly preferKind = input<'income' | 'expense' | 'transfer' | null>(null);
   /** Review only: list the last five categories picked there in a "Recent" group on top. */
   readonly showRecent = input(false);
+  protected readonly open = signal(false);
   private readonly store = inject(BooksStore);
   private readonly recent = inject(RecentCategories);
 
@@ -78,6 +119,17 @@ export class CategorySelect {
       .ids()
       .map((id) => byId.get(id))
       .filter((c) => !!c);
+  });
+
+  /** Chips: the pick on this row, then the recent ones. */
+  protected readonly chipItems = computed(() => {
+    const recent = this.recentItems();
+    const cur = this.value();
+    const sel =
+      cur && !recent.some((c) => c.id === cur)
+        ? this.store.categories().find((c) => c.id === cur)
+        : null;
+    return sel ? [sel, ...recent] : recent;
   });
 
   protected readonly groups = computed(() => {
