@@ -6,6 +6,8 @@ export interface ColumnMap {
   description: number;
   /** One signed amount column, or separate debit and credit columns. */
   amount: number | null;
+  /** The column headings of the file this map was saved from. Saved maps only apply to the same headings. */
+  header?: string[];
   debit: number | null;
   credit: number | null;
   /** Some card exports show purchases as positive numbers. */

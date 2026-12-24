@@ -150,8 +150,14 @@ export class ImportDialog implements OnInit {
     this.csv.set(csv);
     const acct = this.account();
     const saved = acct ? ((await this.store.lastColumnMap(acct)) as ColumnMap | null) : null;
+    // A saved map only applies to a file with the same column headings; any other layout is guessed.
+    const sameHeader =
+      !!saved?.header &&
+      saved.header.length === csv.header.length &&
+      saved.header.every((h, i) => h === csv.header[i]);
     const usable =
       saved &&
+      sameHeader &&
       Math.max(
         saved.date,
         saved.description,
@@ -533,7 +539,11 @@ export class ImportDialog implements OnInit {
       const batch = await this.store.recordImport({
         account_id: acct,
         format: 'csv',
-        column_map: { ...this.map(), unsure: undefined } as unknown as Record<string, unknown>,
+        column_map: {
+          ...this.map(),
+          unsure: undefined,
+          header: this.csv()!.header,
+        } as unknown as Record<string, unknown>,
         rows_total: this.preview().length,
         status: 'processing',
       });
