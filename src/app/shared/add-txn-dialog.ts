@@ -19,12 +19,15 @@ import { Toast } from './toast.service';
   selector: 'app-add-txn-dialog',
   imports: [FormsModule, Modal, CategorySelect],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<app-modal
-    [title]="
-      kind() === 'income' ? 'Add income' : kind() === 'transfer' ? 'Add transfer' : 'Add expense'
-    "
-    (closed)="closed.emit()"
-  >
+  template: `<app-modal [title]="'Add transaction'" (closed)="closed.emit()">
+    <div class="field">
+      <label for="tType">Type</label>
+      <select id="tType" [ngModel]="type()" (ngModelChange)="setType($event)">
+        <option value="expense">Expense</option>
+        <option value="income">Income</option>
+        <option value="transfer">Transfer</option>
+      </select>
+    </div>
     <div class="map-grid">
       <div class="field">
         <label for="tDate">Date</label><input id="tDate" type="date" [(ngModel)]="date" />
@@ -50,11 +53,11 @@ import { Toast } from './toast.service';
       </div>
       <div class="field">
         <label for="tPayee">{{
-          kind() === 'income' ? 'Customer' : kind() === 'transfer' ? 'Name or note' : 'Payee'
+          type() === 'income' ? 'Customer' : type() === 'transfer' ? 'Name or note' : 'Payee'
         }}</label
         ><input id="tPayee" [(ngModel)]="payee" />
       </div>
-      @if (kind() === 'transfer') {
+      @if (type() === 'transfer') {
         <div class="field">
           <label for="tDir">Direction</label>
           <select id="tDir" [(ngModel)]="moneyIn">
@@ -66,7 +69,7 @@ import { Toast } from './toast.service';
     </div>
     <div class="field">
       <label for="tCat">Category</label
-      ><app-category-select selectId="tCat" [preferKind]="kind()" [(value)]="categoryId" />
+      ><app-category-select selectId="tCat" [preferKind]="type()" [(value)]="categoryId" />
     </div>
     <div class="field"><label for="tMemo">Memo</label><input id="tMemo" [(ngModel)]="memo" /></div>
     @if (error()) {
@@ -81,6 +84,8 @@ import { Toast } from './toast.service';
 export class AddTxnDialog implements OnInit {
   readonly kind = input<'income' | 'expense' | 'transfer'>('expense');
   readonly closed = output<void>();
+  /** The type picked in the dialog; starts from the kind passed in. */
+  protected readonly type = signal<'income' | 'expense' | 'transfer'>('expense');
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly error = signal('');
@@ -93,35 +98,58 @@ export class AddTxnDialog implements OnInit {
   /** Transfers only: which way the money moves. */
   protected moneyIn = false;
 
+  /** A message when the chosen category cannot go with the type (and so the sign), else ''. */
+  private categoryMismatch(): string {
+    const cat = this.categoryId ? this.store.categoryById().get(this.categoryId) : null;
+    if (!cat) return '';
+    const t = this.type();
+    if (t === 'income' && cat.kind !== 'income')
+      return `"${cat.name}" is not an income category. Pick an income category, or change the type to ${cat.kind === 'non_pl' ? 'Transfer' : 'Expense'}.`;
+    if (t === 'expense' && cat.kind !== 'expense' && cat.kind !== 'cogs')
+      return `"${cat.name}" is not an expense category. Pick an expense category, or change the type to ${cat.kind === 'income' ? 'Income' : 'Transfer'}.`;
+    if (t === 'transfer' && cat.kind !== 'non_pl')
+      return `"${cat.name}" is not a transfer category. Pick a transfer category, or change the type to ${cat.kind === 'income' ? 'Income' : 'Expense'}.`;
+    return '';
+  }
+
+  protected setType(t: 'income' | 'expense' | 'transfer'): void {
+    this.type.set(t);
+    this.categoryId = this.defaultCategory();
+  }
+
+  private defaultCategory(): string | null {
+    const code =
+      this.type() === 'income' ? 'revenue' : this.type() === 'transfer' ? 'transfer' : 'supplies';
+    return this.store.categoryByCode().get(code)?.id ?? null;
+  }
+
   ngOnInit(): void {
+    this.type.set(this.kind());
     this.accountId = this.store.accounts().find((a) => a.is_active)?.id ?? null;
-    this.categoryId =
-      this.store
-        .categoryByCode()
-        .get(
-          this.kind() === 'income'
-            ? 'revenue'
-            : this.kind() === 'transfer'
-              ? 'transfer'
-              : 'supplies',
-        )?.id ?? null;
+    this.categoryId = this.defaultCategory();
   }
 
   protected async save(): Promise<void> {
     const amt = Number(this.amount);
-    if (!amt || amt <= 0) return this.error.set('Enter an amount greater than zero.');
+    if (amt < 0)
+      return this.error.set(
+        'Enter the amount as a positive number. The type decides whether it counts as money in or out.',
+      );
+    if (!amt) return this.error.set('Enter an amount greater than zero.');
     if (!this.accountId) return this.error.set('Add an account first.');
+    const mismatch = this.categoryMismatch();
+    if (mismatch) return this.error.set(mismatch);
     if (!this.payee.trim())
       return this.error.set(
-        this.kind() === 'transfer'
+        this.type() === 'transfer'
           ? 'Enter a name or note.'
-          : `Enter the ${this.kind() === 'income' ? 'customer' : 'payee'}.`,
+          : `Enter the ${this.type() === 'income' ? 'customer' : 'payee'}.`,
       );
     await this.store.addTransactions([
       {
         txn_date: this.date,
         amount:
-          this.kind() === 'income' || (this.kind() === 'transfer' && this.moneyIn) ? amt : -amt,
+          this.type() === 'income' || (this.type() === 'transfer' && this.moneyIn) ? amt : -amt,
         account_id: this.accountId,
         payee_name: this.payee.trim(),
         description_raw: this.payee.trim(),
@@ -132,7 +160,7 @@ export class AddTxnDialog implements OnInit {
       },
     ]);
     this.toast.show(
-      `${this.kind() === 'income' ? 'Income' : this.kind() === 'transfer' ? 'Transfer' : 'Expense'} added`,
+      `${this.type() === 'income' ? 'Income' : this.type() === 'transfer' ? 'Transfer' : 'Expense'} added`,
     );
     this.closed.emit();
   }

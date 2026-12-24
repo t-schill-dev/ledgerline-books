@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Icon } from '../../layout/icon';
 import { FormsModule } from '@angular/forms';
 import { BooksStore } from '../../core/books.store';
 import { downloadCsv } from '../../core/csv-export';
@@ -13,7 +14,7 @@ import { Toast } from '../../shared/toast.service';
 /** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
 @Component({
   selector: 'app-reports',
-  imports: [FormsModule, PageHead, SafeHarborPanel],
+  imports: [FormsModule, Icon, PageHead, SafeHarborPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
 })

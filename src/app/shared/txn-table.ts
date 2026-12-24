@@ -47,9 +47,15 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                 >
                   <button class="sort-btn" type="button" (click)="sortBy(c.key)">
                     {{ c.label }}
-                    <span aria-hidden="true">{{
-                      sortKey() === c.key && sortDir() ? (sortDir() === 'asc' ? '▲' : '▼') : '⇅'
-                    }}</span>
+                    <app-icon
+                      [name]="
+                        sortKey() === c.key && sortDir()
+                          ? sortDir() === 'asc'
+                            ? 'sort-asc'
+                            : 'sort-desc'
+                          : 'sort'
+                      "
+                    />
                   </button>
                 </th>
               }
