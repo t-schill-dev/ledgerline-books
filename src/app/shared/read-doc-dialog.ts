@@ -42,7 +42,7 @@ interface Row extends DraftRow {
             (change)="pick($event)"
           />
         </div>
-        <div class="field">
+        <div class="field" style="grid-column: 1 / -1">
           <label for="docAcct">Account</label>
           <select id="docAcct" [(ngModel)]="accountId">
             @for (a of store.accounts(); track a.id) {

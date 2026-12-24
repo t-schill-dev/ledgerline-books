@@ -32,7 +32,7 @@ import { Toast } from '../../shared/toast.service';
         <label for="pAmt">Amount</label
         ><input id="pAmt" type="number" min="0" step="0.01" [(ngModel)]="amount" />
       </div>
-      <div class="field">
+      <div class="field" style="grid-column: 1 / -1">
         <label for="pAcct">Paid from</label>
         <select id="pAcct" [(ngModel)]="accountId">
           @for (a of store.accounts(); track a.id) {

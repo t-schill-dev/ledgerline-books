@@ -27,7 +27,7 @@ import { Toast } from '../../shared/toast.service';
             style="text-decoration:none;color:inherit"
             [style.opacity]="a.is_active ? 1 : 0.6"
           >
-            <div class="row" style="justify-content:space-between">
+            <div class="row" style="justify-content:space-between; flex-wrap: wrap">
               <span class="desc">{{ a.name }}</span>
               <span class="pill" [class.ok]="isFeed(a)" [class.info]="!isFeed(a)">{{
                 sourceLabel(a)

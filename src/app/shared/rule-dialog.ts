@@ -42,7 +42,7 @@ import { Toast } from './toast.service';
         <label for="rText">Text</label
         ><input id="rText" [(ngModel)]="text" (ngModelChange)="draft.set($event)" />
       </div>
-      <div class="field">
+      <div class="field" style="grid-column: 1 / -1">
         <label for="rAcct">Account</label>
         <select id="rAcct" [(ngModel)]="accountId">
           <option [ngValue]="null">Any account</option>
