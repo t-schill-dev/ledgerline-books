@@ -160,7 +160,7 @@ export class ImportDialog implements OnInit {
         saved.credit ?? 0,
       ) < csv.header.length;
     this.savedMap.set(!!usable);
-    const guess = guessColumns(csv.header);
+    const guess = guessColumns(csv.header, csv.rows);
     // The optional columns of a saved map must exist in this file and not repeat the description.
     const fits = (i: number | null | undefined) =>
       i == null || (i >= 0 && i < csv.header.length && i !== saved?.description);
@@ -204,6 +204,33 @@ export class ImportDialog implements OnInit {
     account: 'Matched to your accounts by name or last 4 digits; blank goes to No account',
     paidFrom: 'A value with "Personal" marks it as paid personally',
   };
+
+  /** The guess for this file, to tell suggested columns from ones the owner or an old import chose. */
+  private readonly guessed = computed(() => {
+    const c = this.csv();
+    return c ? guessColumns(c.header, c.rows) : null;
+  });
+
+  /** "Suggested" when the column sits where the header or values point; "Check" for a required field the guess could not place. */
+  protected badge(i: number): string {
+    const g = this.guessed();
+    const m = this.map();
+    if (!g || !m) return '';
+    const t = this.targetOf(i);
+    if (t === 'skip') return '';
+    const role = t === 'amount' || t === 'debit' || t === 'credit' ? 'amount' : t;
+    if ((g.unsure as string[] | undefined)?.includes(role)) return 'check';
+    const same =
+      (t === 'date' && g.date === i) ||
+      (t === 'description' && g.description === i) ||
+      (t === 'amount' && g.amount === i) ||
+      (t === 'debit' && g.debit === i) ||
+      (t === 'credit' && g.credit === i) ||
+      (t === 'account' && g.account === i) ||
+      (t === 'paidFrom' && g.paidFrom === i) ||
+      (t === 'notes' && (g.notes === i || !!g.moreNotes?.includes(i)));
+    return same ? 'suggested' : '';
+  }
 
   protected hint(id: string): string {
     return ImportDialog.HINTS[id] ?? '';
@@ -271,6 +298,51 @@ export class ImportDialog implements OnInit {
     }
     this.map.set(next);
   }
+
+  /** Every Ledgerline field this import can fill, with the file column feeding it, or none. */
+  protected readonly fieldSummary = computed(() => {
+    const m = this.map();
+    const h = this.csv()?.header ?? [];
+    const name = (i: number | null | undefined) => (i == null ? '' : h[i] || `Column ${i + 1}`);
+    const list = (...ix: (number | null | undefined)[]) =>
+      ix
+        .filter((i) => i != null)
+        .map(name)
+        .join(' + ');
+    if (!m) return [];
+    return [
+      { field: 'Date', from: list(m.date), where: 'Transaction list and detail' },
+      {
+        field: 'Description (payee)',
+        from: list(m.description),
+        where: 'Transaction list and detail',
+      },
+      {
+        field: 'Amount',
+        from: m.amount != null ? list(m.amount) : list(m.debit, m.credit),
+        where: 'Transaction list and detail',
+      },
+      {
+        field: 'Notes',
+        from: list(m.notes, ...(m.moreNotes ?? [])),
+        where: 'Transaction detail only',
+      },
+      {
+        field: 'Account',
+        from: list(m.account),
+        where: 'Transaction list and detail',
+        empty: 'Account chosen in step 1',
+      },
+      { field: 'Paid personally', from: list(m.paidFrom), where: 'Transaction list and detail' },
+    ];
+  });
+
+  /** Fields no file column can fill; they are set after the import. */
+  protected readonly laterFields = [
+    ['Category', 'filled by your rules and past matches, or in Review'],
+    ['Business use %', 'set in the transaction detail'],
+    ['Receipts and files', 'attached in the transaction detail'],
+  ];
 
   /** Date and description columns can only be moved, not switched off. */
   protected isRequired(i: number): boolean {
@@ -461,7 +533,7 @@ export class ImportDialog implements OnInit {
       const batch = await this.store.recordImport({
         account_id: acct,
         format: 'csv',
-        column_map: this.map() as unknown as Record<string, unknown>,
+        column_map: { ...this.map(), unsure: undefined } as unknown as Record<string, unknown>,
         rows_total: this.preview().length,
         status: 'processing',
       });

@@ -73,6 +73,25 @@ describe('notes column', () => {
   });
 });
 
+describe('suggestions from values', () => {
+  it('finds date and amount by their values when headers say nothing', () => {
+    const csv = parseCsv('When,Who,Sum\n12/01/2026,Cafe,-5.00\n12/02/2026,Shop,"1,200.00"\n');
+    const map = guessColumns(csv.header, csv.rows);
+    expect(map.date).toBe(0);
+    expect(map.amount).toBe(2);
+    expect(map.description).toBe(1);
+    expect(map.unsure).toEqual([]);
+  });
+  it('lists required fields it cannot place and leaves optional ones empty', () => {
+    const csv = parseCsv('A,B,C\nx,y,z\nq,r,s\n');
+    const map = guessColumns(csv.header, csv.rows);
+    expect(map.unsure).toContain('date');
+    expect(map.unsure).toContain('amount');
+    expect(map.notes).toBeNull();
+    expect(map.account).toBeNull();
+  });
+});
+
 describe('account column', () => {
   const accts = [
     { id: 'a1', name: 'Business checking', mask_last4: '7925' },

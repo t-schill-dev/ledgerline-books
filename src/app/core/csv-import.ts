@@ -18,6 +18,8 @@ export interface ColumnMap {
   paidFrom?: number | null;
   /** Extra columns folded into the notes with their header as a label (purpose, attendees, client). */
   moreNotes?: number[];
+  /** Set by the guess only: required fields it could not place from the header or the values. */
+  unsure?: ('date' | 'description' | 'amount')[];
 }
 
 export interface ParsedCsv {
@@ -52,8 +54,24 @@ export function parseCsv(text: string): ParsedCsv {
   return { header, rows: rows.filter((r) => r.some(Boolean)) };
 }
 
-/** Guesses which columns hold the date, description and amount from the header names. */
-export function guessColumns(header: string[]): ColumnMap {
+/** Share of the non-empty values in a column (first 25 rows) that pass a test. */
+function share(rows: string[][], i: number, test: (v: string) => boolean): number {
+  const vals = rows
+    .slice(0, 25)
+    .map((r) => (r[i] ?? '').trim())
+    .filter(Boolean);
+  return vals.length ? vals.filter(test).length / vals.length : 0;
+}
+
+const DATE_LIKE = /^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4})/;
+const AMOUNT_LIKE = /^[-+(]?\$?\s*[\d,]*\.?\d+\)?-?$/;
+
+/**
+ * Guesses which columns hold the date, description and amount from the header names, then from
+ * the values when a header says nothing. A field it cannot place stays empty (optional ones) or is
+ * listed in "unsure" (required ones) so the screen can ask the owner to check it.
+ */
+export function guessColumns(header: string[], rows: string[][] = []): ColumnMap {
   const h = header.map((x) => x.toLowerCase());
   const find = (...words: string[]) => {
     for (const w of words) {
@@ -62,9 +80,26 @@ export function guessColumns(header: string[]): ColumnMap {
     }
     return -1;
   };
-  const date = find('posted date', 'posting date', 'transaction date', 'date');
-  const description = find('description', 'payee', 'merchant', 'memo', 'name', 'details');
-  const amount = find('amount');
+  const unsure: ('date' | 'description' | 'amount')[] = [];
+  const byValues = (test: (v: string) => boolean, not: number[]) => {
+    const i = header.findIndex((_, k) => !not.includes(k) && share(rows, k, test) >= 0.8);
+    return i;
+  };
+  let date = find('posted date', 'posting date', 'transaction date', 'date');
+  if (date < 0) date = byValues((v) => DATE_LIKE.test(v), []);
+  let description = find('description', 'payee', 'merchant', 'memo', 'name', 'details');
+  let amount = find('amount');
+  if (amount < 0 && find('debit', 'withdrawal', 'money out') < 0)
+    amount = byValues((v) => AMOUNT_LIKE.test(v) && /\d/.test(v), [date]);
+  if (date < 0) unsure.push('date');
+  if (description < 0) {
+    // A column of mostly text that is not the date or amount.
+    description = byValues(
+      (v) => /[a-z]/i.test(v) && !DATE_LIKE.test(v),
+      [date, amount].filter((x) => x >= 0),
+    );
+    if (description < 0) unsure.push('description');
+  }
   const debit = find('debit', 'withdrawal', 'money out');
   const credit = find('credit', 'deposit', 'money in');
   const notes = find('notes', 'note');
@@ -80,10 +115,12 @@ export function guessColumns(header: string[]): ColumnMap {
     )
     .map(({ i }) => i);
   const split = amount < 0 && debit >= 0 && credit >= 0;
+  if (!split && amount < 0) unsure.push('amount');
   return {
     date: Math.max(0, date),
     description: description >= 0 ? description : Math.min(1, header.length - 1),
     amount: split ? null : amount >= 0 ? amount : Math.min(2, header.length - 1),
+    unsure,
     debit: split ? debit : null,
     credit: split ? credit : null,
     flipSign: false,

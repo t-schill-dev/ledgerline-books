@@ -76,6 +76,14 @@
                 <tr [class.skipped]="targetOf($index) === 'skip'">
                   <td>
                     <b>{{ h || 'Column ' + ($index + 1) }}</b>
+                    @switch (badge($index)) {
+                      @case ('suggested') {
+                        <span class="pill ok">Suggested</span>
+                      }
+                      @case ('check') {
+                        <span class="pill warn">Please check</span>
+                      }
+                    }
                   </td>
                   <td class="sub">{{ examples($index) }}</td>
                   <td>
@@ -94,6 +102,40 @@
                       <small class="sub" style="display: block">{{ hint(targetOf($index)) }}</small>
                     }
                   </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <h3 style="margin: 14px 0 4px; font-size: 14px">What each Ledgerline field will get</h3>
+        <div class="tbl-wrap">
+          <table class="imp-tbl map-tbl">
+            <thead>
+              <tr>
+                <th scope="col">Ledgerline field</th>
+                <th scope="col">Filled from your file column</th>
+                <th scope="col">Shown in</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of fieldSummary(); track f.field) {
+                <tr>
+                  <td>
+                    <b>{{ f.field }}</b>
+                  </td>
+                  <td [class.sub]="!f.from">
+                    {{ f.from || (f.empty ?? 'Left empty (no matching column)') }}
+                  </td>
+                  <td class="sub">{{ f.where }}</td>
+                </tr>
+              }
+              @for (f of laterFields; track f[0]) {
+                <tr>
+                  <td>
+                    <b>{{ f[0] }}</b>
+                  </td>
+                  <td class="sub">Not imported: {{ f[1] }}</td>
+                  <td class="sub">Transaction detail</td>
                 </tr>
               }
             </tbody>
