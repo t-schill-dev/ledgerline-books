@@ -63,7 +63,7 @@ export class AccountDetail {
     return [
       a.institution_name,
       accountTypeLabel(a.type),
-      a.source === 'upload' ? 'CSV import' : 'Bank feed',
+      a.source === 'upload' ? 'CSV import' : a.source === 'manual' ? 'Manual' : 'Bank feed',
     ]
       .filter(Boolean)
       .join(' · ');

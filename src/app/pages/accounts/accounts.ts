@@ -30,7 +30,7 @@ import { Toast } from '../../shared/toast.service';
             <div class="row" style="justify-content:space-between">
               <span class="desc">{{ a.name }}</span>
               <span class="pill" [class.ok]="isFeed(a)" [class.info]="!isFeed(a)">{{
-                isFeed(a) ? 'Bank feed' : 'CSV import'
+                sourceLabel(a)
               }}</span>
             </div>
             <span class="num" style="color:var(--faint)"
@@ -69,8 +69,13 @@ export class Accounts {
     return a.source === 'teller' || a.source === 'plaid' || a.source === 'simplefin';
   }
 
+  protected sourceLabel(a: Account): string {
+    if (this.isFeed(a)) return 'Bank feed';
+    return a.source === 'upload' ? 'CSV import' : 'Manual';
+  }
+
   protected async add(input: Partial<Account>): Promise<void> {
-    const a = await this.store.addAccount({ ...input, source: 'upload' });
+    const a = await this.store.addAccount({ ...input, source: 'manual' });
     this.adding.set(false);
     this.toast.show(`${a.name} added`);
   }
