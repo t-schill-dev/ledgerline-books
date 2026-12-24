@@ -50,14 +50,84 @@
 
 <div class="grid g-2">
   <div class="panel">
-    <div class="panel-h">
-      <h2>Income and expenses by month</h2>
-      <div class="legend">
-        <span><i style="background: var(--income)"></i>Income</span>
-        <span><i style="background: var(--expense)"></i>Expenses</span>
+    @if (slide() === 0) {
+      <div class="panel-h">
+        <h2>Income and expenses by month</h2>
+        <div class="legend">
+          <span><i style="background: var(--income)"></i>Income</span>
+          <span><i style="background: var(--expense)"></i>Expenses</span>
+        </div>
       </div>
+      <app-month-chart [months]="months()" />
+    } @else {
+      <div class="panel-h">
+        <h2>Income by source and expenses by category</h2>
+        <select
+          class="tf-select"
+          aria-label="Timeframe"
+          [ngModel]="timeframe()"
+          (ngModelChange)="timeframe.set($event)"
+        >
+          @for (o of timeframes; track o[0]) {
+            <option [value]="o[0]">{{ o[1] }}</option>
+          }
+        </select>
+      </div>
+      <div class="split-bars">
+        <div>
+          <h3>Income by source</h3>
+          @for (r of incomeRows(); track r.label) {
+            <div class="bar-row">
+              <span [attr.title]="r.label">{{ r.label }}</span>
+              <div class="track"><div class="fill inc" [style.width.%]="r.pct"></div></div>
+              <span class="num">{{ money0(r.amount) }}</span>
+            </div>
+          } @empty {
+            <div class="empty">No income in this timeframe.</div>
+          }
+        </div>
+        <div>
+          <h3>Expenses by category</h3>
+          @for (r of expenseRows(); track r.label) {
+            <div class="bar-row">
+              <span [attr.title]="r.label">{{ r.label }}</span>
+              <div class="track"><div class="fill exp" [style.width.%]="r.pct"></div></div>
+              <span class="num">{{ money0(r.amount) }}</span>
+            </div>
+          } @empty {
+            <div class="empty">No expenses in this timeframe.</div>
+          }
+        </div>
+      </div>
+    }
+    <div class="carousel-nav" role="group" aria-label="Chart views">
+      <button
+        type="button"
+        class="btn ghost sm"
+        aria-label="Previous chart"
+        (click)="slide.set(slide() === 0 ? 1 : 0)"
+      >
+        ‹
+      </button>
+      @for (i of [0, 1]; track i) {
+        <button
+          type="button"
+          class="dot"
+          [class.on]="slide() === i"
+          [attr.aria-label]="i === 0 ? 'Income and expenses by month' : 'Income by source and expenses by category'"
+          [attr.aria-pressed]="slide() === i"
+          (click)="slide.set(i)"
+        ></button>
+      }
+      <button
+        type="button"
+        class="btn ghost sm"
+        aria-label="Next chart"
+        (click)="slide.set(slide() === 0 ? 1 : 0)"
+      >
+        ›
+      </button>
     </div>
-    <app-month-chart [months]="months()" />
   </div>
 
   <div class="panel tax-card">

@@ -1209,3 +1209,45 @@ fieldset.plain {
 .sort-btn span { opacity: 0.55; font-size: 11px; }
 th[aria-sort] .sort-btn span { opacity: 1; }
 .sel-col { width: 1%; }
+
+/* Dashboard chart carousel */
+.split-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+}
+.split-bars h3 {
+  font-size: 13px;
+  margin: 0 0 6px;
+  color: var(--muted);
+}
+.bar-row .fill.inc {
+  background: var(--income);
+}
+.bar-row .fill.exp {
+  background: var(--expense);
+}
+.tf-select {
+  width: auto;
+  font-size: 13px;
+}
+.carousel-nav {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.carousel-nav .dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.carousel-nav .dot.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}

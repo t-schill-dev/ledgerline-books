@@ -220,6 +220,61 @@ export function yearTotals(
   return out;
 }
 
+export type Timeframe = 'month' | 'quarter' | 'ytd' | 'last12';
+
+/** First day of the window (inclusive) that ends on `asOf`. */
+export function timeframeStart(tf: Timeframe, asOf: string): string {
+  const y = Number(asOf.slice(0, 4));
+  const m = Number(asOf.slice(5, 7));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (tf === 'month') return `${y}-${pad(m)}-01`;
+  if (tf === 'quarter') return `${y}-${pad(Math.floor((m - 1) / 3) * 3 + 1)}-01`;
+  if (tf === 'ytd') return `${y}-01-01`;
+  // Last 12 months: from the first of the month a year ago, plus one month.
+  const d = new Date(Date.UTC(y, m, 1));
+  d.setUTCFullYear(d.getUTCFullYear() - 1);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-01`;
+}
+
+export interface BreakdownRow {
+  label: string;
+  amount: number;
+}
+
+/**
+ * Money in by source (the payee, so a client or payer) and money out by category,
+ * for reviewed transactions between two dates. Refunds reduce the row they belong to.
+ */
+export function breakdown(
+  ledger: Transaction[],
+  categories: Category[],
+  from: string,
+  to: string,
+  splits: readonly TransactionSplit[] = [],
+): { income: BreakdownRow[]; expenses: BreakdownRow[] } {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const inc = new Map<string, number>();
+  const exp = new Map<string, number>();
+  for (const p of postings(ledger, splits)) {
+    const t = p.txn;
+    if (t.txn_date < from || t.txn_date > to || t.review_status !== 'reviewed') continue;
+    const c = byId.get(p.category_id ?? '');
+    if (!c) continue;
+    if (PL_INCOME.has(c.kind) && c.code !== 'interest_income') {
+      const k = (t.payee_name || t.description_raw || 'Other').trim() || 'Other';
+      inc.set(k, (inc.get(k) ?? 0) + p.amount);
+    } else if (PL_EXPENSE.has(c.kind)) {
+      exp.set(c.name, (exp.get(c.name) ?? 0) - p.amount);
+    }
+  }
+  const rows = (m: Map<string, number>) =>
+    [...m.entries()]
+      .filter(([, a]) => a > 0)
+      .map(([label, amount]) => ({ label, amount }))
+      .sort((a, b) => b.amount - a.amount);
+  return { income: rows(inc), expenses: rows(exp) };
+}
+
 export interface TaxEstimate {
   /** Profit projected to the full year from the part of the year so far. */
   projectedProfit: number;

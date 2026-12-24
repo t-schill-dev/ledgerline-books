@@ -4,7 +4,16 @@ import { RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
 import { longDate, money, money0, today } from '../../core/format';
 import { FilingStatus } from '../../core/models';
-import { estimateTax, necDueDate, taxParams, vendors1099, yearTotals } from '../../core/tax';
+import {
+  breakdown,
+  estimateTax,
+  necDueDate,
+  taxParams,
+  timeframeStart,
+  Timeframe,
+  vendors1099,
+  yearTotals,
+} from '../../core/tax';
 import { createTaxPlan, TAX_DISCLAIMER } from '../../core/tax-plan';
 import { PageHead } from '../../layout/page-head';
 import { SafeHarborPanel } from './safe-harbor';
@@ -70,6 +79,30 @@ export class Dashboard {
   protected readonly months = computed(() =>
     this.totals().byMonth.slice(0, Number(this.asOf.slice(5, 7))),
   );
+  protected readonly slide = signal(0);
+  protected readonly timeframe = signal<Timeframe>('ytd');
+  protected readonly timeframes: [Timeframe, string][] = [
+    ['month', 'This month'],
+    ['quarter', 'This quarter'],
+    ['ytd', 'Year to date'],
+    ['last12', 'Last 12 months'],
+  ];
+  private readonly split = computed(() =>
+    breakdown(
+      this.store.ledger(),
+      this.store.categories(),
+      timeframeStart(this.timeframe(), this.asOf),
+      this.asOf,
+      this.store.splits(),
+    ),
+  );
+  private static bars(rows: { label: string; amount: number }[]) {
+    const top = rows.slice(0, 8);
+    const max = top[0]?.amount || 1;
+    return top.map((r) => ({ ...r, pct: (r.amount / max) * 100 }));
+  }
+  protected readonly incomeRows = computed(() => Dashboard.bars(this.split().income));
+  protected readonly expenseRows = computed(() => Dashboard.bars(this.split().expenses));
   protected readonly top = computed(() => {
     const rows = this.totals().byCategory.slice(0, 6);
     const max = rows[0]?.amount || 1;
