@@ -18,6 +18,11 @@ const PATHS: Record<string, string> = {
   reports: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/>',
   upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 21h16"/>',
+  // Share-style pair: box with an arrow up (export) or down (import), same 24px stroke style as the rest.
+  'share-export':
+    '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 15V3M8 7l4-4 4 4"/>',
+  'share-import':
+    '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v12M8 11l4 4 4-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   repeat:
