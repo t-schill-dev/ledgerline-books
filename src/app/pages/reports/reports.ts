@@ -178,7 +178,7 @@ export class Reports {
         'Amount',
         'Business use %',
         'Status',
-        'Memo',
+        'Notes',
         'Split',
         'Receipts',
       ],

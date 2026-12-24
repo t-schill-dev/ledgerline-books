@@ -97,6 +97,15 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                   @if (t.is_recurring) {
                     <span class="pill info">Recurring</span>
                   }
+                  @if (t.memo) {
+                    <span
+                      class="note-flag"
+                      role="img"
+                      [attr.aria-label]="'Has notes: ' + t.memo"
+                      [attr.title]="t.memo"
+                      ><app-icon name="note"
+                    /></span>
+                  }
                   <small>{{ t.description_raw }}</small>
                 </td>
                 <td class="hide-sm">
