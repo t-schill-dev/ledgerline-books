@@ -161,14 +161,19 @@ export class ImportDialog implements OnInit {
       ) < csv.header.length;
     this.savedMap.set(!!usable);
     const guess = guessColumns(csv.header);
+    // The optional columns of a saved map must exist in this file and not repeat the description.
+    const fits = (i: number | null | undefined) =>
+      i == null || (i >= 0 && i < csv.header.length && i !== saved?.description);
+    const keep = (k: 'notes' | 'account' | 'paidFrom') =>
+      saved && k in saved && fits(saved[k]) ? saved[k] : guess[k];
     // A map saved before these options existed gets them from the header names.
     this.map.set(
       usable
         ? {
             ...saved,
-            notes: 'notes' in saved ? saved.notes : guess.notes,
-            account: 'account' in saved ? saved.account : guess.account,
-            paidFrom: 'paidFrom' in saved ? saved.paidFrom : guess.paidFrom,
+            notes: keep('notes'),
+            account: keep('account'),
+            paidFrom: keep('paidFrom'),
             moreNotes: 'moreNotes' in saved ? saved.moreNotes : guess.moreNotes,
           }
         : guess,
