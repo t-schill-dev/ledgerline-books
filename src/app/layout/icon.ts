@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
+import { LucideImport, LucideShare } from '@lucide/angular';
 import { inject } from '@angular/core';
 
 const PATHS: Record<string, string> = {
@@ -18,11 +19,6 @@ const PATHS: Record<string, string> = {
   reports: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/>',
   upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 21h16"/>',
-  // Share-style pair: box with an arrow up (export) or down (import), same 24px stroke style as the rest.
-  'share-export':
-    '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 15V3M8 7l4-4 4 4"/>',
-  'share-import':
-    '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v12M8 11l4 4 4-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   repeat:
@@ -46,16 +42,29 @@ const PATHS: Record<string, string> = {
 @Component({
   selector: 'app-icon',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-    [innerHTML]="svg()"
-  ></svg>`,
+  imports: [LucideShare, LucideImport],
+  // Export/Import come from the Lucide library (Share = box with up arrow, Import = arrow into box);
+  // the rest are the in-house paths above, drawn in the same 24px / 2px stroke style.
+  template: `@switch (name()) {
+    @case ('share-export') {
+      <svg lucideShare [size]="18" [strokeWidth]="2" aria-hidden="true"></svg>
+    }
+    @case ('share-import') {
+      <svg lucideImport [size]="18" [strokeWidth]="2" aria-hidden="true"></svg>
+    }
+    @default {
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        [innerHTML]="svg()"
+      ></svg>
+    }
+  }`,
   styles: ':host{display:inline-flex}svg{width:18px;height:18px}',
 })
 export class Icon {
