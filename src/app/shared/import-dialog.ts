@@ -545,7 +545,7 @@ export class ImportDialog implements OnInit {
           description_raw: r.description,
           payee_name: r.payee,
           ...(r.notes ? { memo: r.notes } : {}),
-          ...((this.ownerPaid() || r.paidPersonally) && r.amount! < 0 ? { owner_paid: true } : {}),
+          owner_paid: (this.ownerPaid() || r.paidPersonally) && r.amount! < 0,
           external_id: r.externalId,
           source: 'upload' as const,
           import_batch_id: batch.id,
