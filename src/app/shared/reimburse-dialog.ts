@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { BooksStore } from '../core/books.store';
 import { money, shortDate } from '../core/format';
 import { Modal } from './modal';
@@ -42,7 +50,11 @@ import { Toast } from './toast.service';
       </div>
       <p class="sub" [class.neg]="!matches()">
         Selected {{ money(total()) }} of {{ money(-repayment()!.amount) }}
-        {{ matches() ? '. The amounts match.' : '. They do not match, which is fine for a partial repayment.' }}
+        {{
+          matches()
+            ? '. The amounts match.'
+            : '. They do not match, which is fine for a partial repayment.'
+        }}
       </p>
     } @else {
       <p class="empty">
@@ -52,7 +64,12 @@ import { Toast } from './toast.service';
     }
     <div class="row" style="justify-content: flex-end">
       <button class="btn ghost" type="button" (click)="closed.emit()">Cancel</button>
-      <button class="btn primary" type="button" [disabled]="!picked().size || busy()" (click)="save()">
+      <button
+        class="btn primary"
+        type="button"
+        [disabled]="!picked().size || busy()"
+        (click)="save()"
+      >
         Link {{ picked().size }} expense{{ picked().size === 1 ? '' : 's' }}
       </button>
     </div>

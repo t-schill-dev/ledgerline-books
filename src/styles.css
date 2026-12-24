@@ -460,6 +460,7 @@ th.amt {
 }
 .desc {
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 .desc small {
   display: block;
@@ -683,9 +684,8 @@ th.amt {
   border-radius: 5px;
 }
 .bar-row span:first-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Wrap long names instead of cutting them off. */
+  overflow-wrap: anywhere;
 }
 svg text {
   fill: var(--muted);

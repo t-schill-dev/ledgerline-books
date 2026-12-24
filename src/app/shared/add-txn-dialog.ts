@@ -43,11 +43,13 @@ import { Toast } from './toast.service';
           [(ngModel)]="amount"
         />
       </div>
-      <div class="field">
+      <div class="field" style="grid-column: 1 / -1">
         <label for="tAcct">Account</label>
         <select id="tAcct" [(ngModel)]="accountId">
           @for (a of store.accounts(); track a.id) {
-            <option [ngValue]="a.id">{{ a.name }}</option>
+            <option [ngValue]="a.id">
+              {{ a.name }}{{ a.mask_last4 ? ' ••' + a.mask_last4 : '' }}
+            </option>
           }
         </select>
       </div>
