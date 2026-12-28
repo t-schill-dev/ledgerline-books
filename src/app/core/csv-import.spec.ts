@@ -214,6 +214,15 @@ describe('reviewFlag', () => {
       reviewFlag({ id: 'n', date: '2026-12-19', amount: -40 }, 'a', [k('o', '2026-11-19')]),
     ).toBeNull();
   });
+  it('ignores the same amount from a different merchant', () => {
+    const f = reviewFlag(
+      { id: 'n', date: '2026-12-25', amount: -500 },
+      'a',
+      [k('o', '2026-12-20', { description_raw: 'Tectra Inc', is_recurring: true })],
+      'United Airlines',
+    );
+    expect(f).toBeNull();
+  });
   it('treats one the owner marked recurring as recurring', () => {
     const f = reviewFlag({ id: 'n', date: '2026-12-08', amount: -500 }, 'a', [
       k('o', '2026-11-19', { is_recurring: true }),

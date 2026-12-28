@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import { cents } from './format';
+import { normalize } from './categorize';
 
 export interface ColumnMap {
   date: number;
@@ -323,9 +324,16 @@ export function reviewFlag(
   row: { id: string; date: string; amount: number },
   accountId: string,
   others: (KnownTxn & { id: string })[],
+  merchant?: string | null,
 ): ReviewFlag | null {
+  const key = normalize(merchant);
+  // Same amount alone is not a repeat: when the merchant is known it has to match too.
   const same = others.filter(
-    (t) => t.id !== row.id && t.account_id === accountId && t.amount === row.amount,
+    (t) =>
+      t.id !== row.id &&
+      t.account_id === accountId &&
+      t.amount === row.amount &&
+      (!key || (normalize(t.payee_name) || normalize(t.description_raw)) === key),
   );
   if (!same.length) return null;
   const near = [...same].sort(

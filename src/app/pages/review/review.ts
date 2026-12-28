@@ -49,7 +49,12 @@ export class Review implements OnInit {
     const out = new Map<string, ReviewFlag>();
     for (const t of this.items()) {
       if (this.dismissed().has(t.id)) continue;
-      const f = reviewFlag({ id: t.id, date: t.txn_date, amount: t.amount }, t.account_id, known);
+      const f = reviewFlag(
+        { id: t.id, date: t.txn_date, amount: t.amount },
+        t.account_id,
+        known,
+        t.payee_name || t.description_raw,
+      );
       if (f) out.set(t.id, f);
     }
     return out;
