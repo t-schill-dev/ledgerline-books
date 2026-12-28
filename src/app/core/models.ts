@@ -136,6 +136,8 @@ export interface Transaction {
   is_recurring?: boolean;
   /** Paid from a personal account or card, so the business owes it back until reimbursed. */
   owner_paid?: boolean;
+  /** Estimated tax payments only: federal (default) or state. State payments are kept out of the federal safe harbor. */
+  tax_payment_kind?: 'federal' | 'state';
   /** The repayment transaction (an Owner draw) that paid this one back; null while still owed. */
   reimbursed_by?: Id | null;
   created_at: string;

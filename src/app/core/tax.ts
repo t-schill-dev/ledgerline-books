@@ -192,7 +192,7 @@ export function yearTotals(
     const c = byId.get(p.category_id ?? '');
     if (!c) continue;
     const m = Number(t.txn_date.slice(5, 7)) - 1;
-    if (c.code === 'estimated_tax') out.estimatedPaid += -t.amount;
+    if (c.code === 'estimated_tax' && t.tax_payment_kind !== 'state') out.estimatedPaid += -t.amount;
     // Schedule B interest is not business income on Schedule C.
     if (PL_INCOME.has(c.kind) && c.code !== 'interest_income') {
       out.income += t.amount;
@@ -549,8 +549,8 @@ export interface EstPayment {
 /**
  * Estimated tax payments for a tax year: reviewed "Estimated tax payment" transactions
  * dated from January 1 through the fourth-quarter due date (mid-January of the next
- * year, which still counts toward this year). Federal and state payments share one
- * category, so all of it is treated as federal.
+ * year, which still counts toward this year). Payments marked "state" are left out, because
+ * the safe harbor is for federal tax.
  */
 export function estimatedPayments(
   ledger: Transaction[],
@@ -565,6 +565,7 @@ export function estimatedPayments(
         t.review_status === 'reviewed' &&
         t.amount < 0 &&
         ids.has(t.category_id ?? '') &&
+        t.tax_payment_kind !== 'state' &&
         t.txn_date >= `${year}-01-01` &&
         t.txn_date <= lastDate,
     )

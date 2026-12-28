@@ -2247,6 +2247,16 @@ alter table test.transactions
 create index transactions_owner_paid_idx on test.transactions (business_id)
   where owner_paid and reimbursed_by is null;
 
+-- ===== 20261228000001_tax_payment_kind.sql
+-- Generated from supabase/migrations/20261228000001_tax_payment_kind.sql for schema "test". Do not edit.
+-- Estimated tax payments: say whether a payment went to the federal government or to the state.
+-- Federal and state payments share one category. The federal safe-harbor check counted both, so a
+-- state payment looked like a federal one. Existing rows stay "federal", so nothing changes until a
+-- payment is marked "state". Only used on transactions in the "Estimated tax payment" category.
+alter table test.transactions
+  add column tax_payment_kind text not null default 'federal'
+  check (tax_payment_kind in ('federal', 'state'));
+
 -- ===== 99999999999999_backfill_profiles.sql
 -- Gives people who already have a login a profile in "test", so they can sign in to QA.
 -- New logins get theirs from the on_auth_user_created_test trigger.

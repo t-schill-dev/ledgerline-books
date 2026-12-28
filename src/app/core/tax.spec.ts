@@ -488,6 +488,20 @@ describe('tax', () => {
         { date: '2027-01-10', amount: 3000 },
       ]);
     });
+
+    it('leaves state payments out of the federal payments and totals', () => {
+      const ledger2 = [
+        txn('2026-04-10', -4000, 'estimated_tax'),
+        txn('2026-04-12', -700, 'estimated_tax', { tax_payment_kind: 'state' }),
+        txn('2026-06-10', -1000, 'estimated_tax', { tax_payment_kind: 'federal' }),
+      ];
+      const pays = estimatedPayments(ledger2, categories, 2026, p.dueDates[3]);
+      expect(pays).toEqual([
+        { date: '2026-04-10', amount: 4000 },
+        { date: '2026-06-10', amount: 1000 },
+      ]);
+      expect(yearTotals(ledger2, categories, 2026).estimatedPaid).toBe(5000);
+    });
   });
 });
 
