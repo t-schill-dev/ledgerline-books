@@ -257,6 +257,8 @@ export interface FileRecord {
   filed_at: string | null;
   retain_until: string | null;
   uploaded_at: string;
+  /** Set when the stored copy was removed after a download; the record stays. */
+  archived_at?: string | null;
 }
 
 export interface TransactionFile {

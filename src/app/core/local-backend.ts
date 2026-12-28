@@ -86,6 +86,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
     filed_by: null,
     filed_at: null,
     retain_until: null,
+    archived_at: null,
   }),
   bank_connections: () => ({ last_synced_at: null, last_error: null }),
   category_preferences: () => ({ name: null, default_business_use_pct: null, removed: false }),

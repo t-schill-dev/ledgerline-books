@@ -16,12 +16,14 @@ import { BooksStore } from '../core/books.store';
 import { downloadStored, sizeLabel } from '../core/file-io';
 import { allFolders, KIND_LABEL } from '../core/filing';
 import { longDate, money } from '../core/format';
+import { Icon } from '../layout/icon';
+import { ConfirmDelete } from './confirm-delete';
 import { Toast } from './toast.service';
 
 /** Side panel for one filed document: preview, details, move, rename, download. */
 @Component({
   selector: 'app-file-drawer',
-  imports: [FormsModule],
+  imports: [FormsModule, Icon, ConfirmDelete],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'closed.emit()' },
   template: `@if (file(); as f) {
@@ -55,9 +57,16 @@ import { Toast } from './toast.service';
           @if (f.doc_date) {
             <span>{{ f.doc_date }}</span>
           }
-          <span style="color:var(--faint)"
-            >No preview for this file type. Download to open it.</span
-          >
+          @if (f.archived_at) {
+            <span style="color:var(--faint)"
+              >Archived on {{ longDate(f.archived_at.slice(0, 10)) }}. The file is in the backup you
+              downloaded. Ledgerline keeps the details and the link to the transaction.</span
+            >
+          } @else {
+            <span style="color:var(--faint)"
+              >No preview for this file type. Download to open it.</span
+            >
+          }
         </div>
       }
       <div class="field">
@@ -102,7 +111,11 @@ import { Toast } from './toast.service';
         </div>
       }
       <div class="row">
-        <button class="btn primary" type="button" (click)="download()">Download</button>
+        @if (!f.archived_at) {
+          <button class="btn primary" type="button" (click)="download()">
+            <app-icon name="download" /> Download
+          </button>
+        }
         @if (url()) {
           <a class="btn" [href]="url()" target="_blank" rel="noopener">Open in new tab</a>
         }
@@ -110,12 +123,24 @@ import { Toast } from './toast.service';
           class="btn"
           type="button"
           style="margin-left:auto;color:var(--expense)"
-          (click)="remove()"
+          data-testid="drawer-delete"
+          (click)="deleting.set(true)"
         >
-          Delete
+          <app-icon name="trash" /> Delete
         </button>
       </div>
     </aside>
+    @if (deleting()) {
+      <app-confirm-delete
+        title="Delete this file?"
+        [warning]="
+          (file()?.file_name ?? 'This file') +
+          ' will be removed from Ledgerline, together with its link to the transaction. Download it first if you want a copy.'
+        "
+        (confirmed)="remove()"
+        (cancelled)="deleting.set(false)"
+      />
+    }
   }`,
 })
 export class FileDrawer implements OnDestroy {
@@ -146,7 +171,8 @@ export class FileDrawer implements OnDestroy {
 
   constructor() {
     effect(() => {
-      const path = this.file()?.storage_path;
+      const f = this.file();
+      const path = f && !f.archived_at ? f.storage_path : undefined;
       untracked(() => this.revoke());
       if (!path) return;
       this.store.backend
@@ -190,9 +216,12 @@ export class FileDrawer implements OnDestroy {
     if (f) await downloadStored(this.store.backend, f);
   }
 
+  protected readonly deleting = signal(false);
+
   protected async remove(): Promise<void> {
+    this.deleting.set(false);
     const f = this.file();
-    if (!f || !confirm(`Delete ${f.file_name}? This can't be undone.`)) return;
+    if (!f) return;
     await this.store.deleteFile(f);
     this.toast.show('File deleted');
     this.closed.emit();
