@@ -18,6 +18,7 @@ import {
   Category,
   CategoryPreference,
   HomeOfficePlan,
+  FixedAsset,
   BusinessInvite,
   BusinessMember,
   PendingInvite,
@@ -70,6 +71,7 @@ export class BooksStore {
   /** The business's choices for system categories. */
   readonly categoryPrefs = signal<CategoryPreference[]>([]);
   readonly homeOfficePlans = signal<HomeOfficePlan[]>([]);
+  readonly fixedAssets = signal<FixedAsset[]>([]);
   /** Categories with the business's choices applied (names, on or off). */
   readonly categories = computed(() =>
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
@@ -225,6 +227,7 @@ export class BooksStore {
       connections,
       prefs,
       homePlans,
+      assets,
       closes,
       recs,
     ] = await Promise.all([
@@ -238,6 +241,7 @@ export class BooksStore {
       this.backend.select('bank_connections', { business_id: businessId }),
       this.backend.select('category_preferences', { business_id: businessId }),
       this.backend.select('home_office_plans', { business_id: businessId }),
+      this.backend.select('fixed_assets', { business_id: businessId }),
       this.backend.select('period_closes', { business_id: businessId }),
       this.backend.select('reconciliations', { business_id: businessId }),
     ]);
@@ -245,6 +249,9 @@ export class BooksStore {
     this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
     this.homeOfficePlans.set(homePlans);
+    this.fixedAssets.set(
+      assets.sort((a, b) => a.placed_in_service.localeCompare(b.placed_in_service)),
+    );
     if (!this.isDemo) {
       this.members.set(await this.backend.select('business_members', { business_id: businessId }));
       this.invites.set(
@@ -299,6 +306,7 @@ export class BooksStore {
     this.categoryRows.set([]);
     this.categoryPrefs.set([]);
     this.homeOfficePlans.set([]);
+    this.fixedAssets.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
     this.splits.set([]);
@@ -1199,6 +1207,50 @@ export class BooksStore {
       ]);
       this.homeOfficePlans.update((l) => [...l, p]);
     }
+  }
+
+  /** Adds a fixed asset. Optionally links the purchase so it is not also deducted as an expense. */
+  async addFixedAsset(
+    asset: Pick<FixedAsset, 'name' | 'date_acquired' | 'cost' | 'placed_in_service'> &
+      Partial<Pick<FixedAsset, 'fmv_at_service' | 'business_use_pct' | 'method' | 'notes'>>,
+    transactionId?: string,
+  ): Promise<FixedAsset> {
+    const b = this.requireBusiness();
+    const [a] = await this.backend.insert('fixed_assets', [{ business_id: b.id, ...asset }]);
+    this.fixedAssets.update((l) =>
+      [...l, a].sort((x, y) => x.placed_in_service.localeCompare(y.placed_in_service)),
+    );
+    if (transactionId) await this.updateTransaction(transactionId, { fixed_asset_id: a.id });
+    return a;
+  }
+
+  async updateFixedAsset(
+    id: string,
+    patch: Partial<
+      Pick<
+        FixedAsset,
+        | 'name'
+        | 'date_acquired'
+        | 'cost'
+        | 'placed_in_service'
+        | 'fmv_at_service'
+        | 'business_use_pct'
+        | 'method'
+        | 'notes'
+      >
+    >,
+  ): Promise<void> {
+    const a = await this.backend.update('fixed_assets', id, patch);
+    this.fixedAssets.update((l) => l.map((x) => (x.id === id ? a : x)));
+  }
+
+  /** Removes an asset. Purchases linked to it go back to being normal expenses. */
+  async deleteFixedAsset(id: string): Promise<void> {
+    for (const t of this.transactions().filter((x) => x.fixed_asset_id === id)) {
+      await this.updateTransaction(t.id, { fixed_asset_id: null });
+    }
+    await this.backend.remove('fixed_assets', { id });
+    this.fixedAssets.update((l) => l.filter((x) => x.id !== id));
   }
 
   private async updateOwnCategory(id: string, patch: Partial<Category>): Promise<void> {

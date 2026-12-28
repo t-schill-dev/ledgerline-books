@@ -11,6 +11,7 @@ import {
   yearTotals,
 } from './tax';
 import { homeOfficeYear } from './home-office';
+import { depreciationForYear } from './depreciation';
 
 /** Shown wherever tax figures appear. These are estimates, not advice, and nothing is filed. */
 export const TAX_DISCLAIMER =
@@ -52,6 +53,8 @@ export function createTaxPlan(store: BooksStore, year: () => number) {
   const homeOffice = computed(() =>
     homeOfficeYear(store.homeOfficePlan(year()), store.ledger(), year(), asOf()),
   );
+  /** Depreciation on fixed assets: the months passed so far this year. */
+  const depreciation = computed(() => depreciationForYear(store.fixedAssets(), year(), asOf()));
   const totals = computed(() =>
     yearTotals(
       store.ledger(),
@@ -60,6 +63,7 @@ export function createTaxPlan(store: BooksStore, year: () => number) {
       asOf(),
       store.splits(),
       homeOffice().deduction,
+      depreciation().throughTotal,
     ),
   );
   const estimate = computed(() =>

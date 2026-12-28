@@ -99,6 +99,22 @@ export interface CategoryPreference {
   created_at: string;
 }
 
+/** Equipment that is depreciated over several years instead of deducted at once. */
+export interface FixedAsset {
+  id: Id;
+  business_id: Id;
+  name: string;
+  date_acquired: string;
+  cost: number;
+  placed_in_service: string;
+  /** Value on the day it went into business use, for something bought personally earlier. */
+  fmv_at_service: number | null;
+  business_use_pct: number;
+  method: 'macrs5' | 'section179';
+  notes: string | null;
+  created_at: string;
+}
+
 export type HomeLine = 'rent' | 'utilities' | 'other';
 
 /** One month of expected home costs, and whether the home office was in use that month. */
@@ -162,6 +178,8 @@ export interface Transaction {
   tax_payment_kind?: 'federal' | 'state';
   /** A home bill counted by the home office worksheet instead of its own category (so never deducted twice). */
   home_expense_kind?: 'rent' | 'utilities' | 'other' | null;
+  /** The fixed asset this purchase is, depreciated instead of deducted as an expense. */
+  fixed_asset_id?: Id | null;
   /** The repayment transaction (an Owner draw) that paid this one back; null while still owed. */
   reimbursed_by?: Id | null;
   created_at: string;
@@ -385,6 +403,7 @@ export interface Tables {
   categories: Category;
   category_preferences: CategoryPreference;
   home_office_plans: HomeOfficePlan;
+  fixed_assets: FixedAsset;
   transactions: Transaction;
   reconciliations: Reconciliation;
   transaction_splits: TransactionSplit;

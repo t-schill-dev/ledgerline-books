@@ -8,6 +8,8 @@ import { postings } from '../../core/splits';
 import { necDueDate, scheduleC, taxParams, vendors1099 } from '../../core/tax';
 import { createTaxPlan } from '../../core/tax-plan';
 import { homeOfficeYear } from '../../core/home-office';
+import { depreciationForYear } from '../../core/depreciation';
+import { FixedAssetsPanel } from './fixed-assets-panel';
 import { PageHead } from '../../layout/page-head';
 import { SafeHarborPanel } from '../dashboard/safe-harbor';
 import { HomeOfficePanel } from './home-office-panel';
@@ -16,7 +18,7 @@ import { Toast } from '../../shared/toast.service';
 /** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
 @Component({
   selector: 'app-reports',
-  imports: [FormsModule, Icon, PageHead, SafeHarborPanel, HomeOfficePanel],
+  imports: [FormsModule, Icon, PageHead, SafeHarborPanel, HomeOfficePanel, FixedAssetsPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
 })
@@ -51,6 +53,9 @@ export class Reports {
   protected readonly homeYear = computed(() =>
     homeOfficeYear(this.store.homeOfficePlan(this.year()), this.store.ledger(), this.year()),
   );
+  protected readonly depreciationYear = computed(() =>
+    depreciationForYear(this.store.fixedAssets(), this.year()),
+  );
   protected readonly schedule = computed(() =>
     scheduleC(
       this.store.ledger(),
@@ -58,6 +63,7 @@ export class Reports {
       this.year(),
       this.store.splits(),
       this.homeYear().deduction,
+      this.depreciationYear().total,
     ),
   );
   protected readonly incomeLines = computed(() =>
