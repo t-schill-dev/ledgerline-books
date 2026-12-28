@@ -17,6 +17,7 @@ import {
   CategorizationRule,
   Category,
   CategoryPreference,
+  HomeOfficePlan,
   BusinessInvite,
   BusinessMember,
   PendingInvite,
@@ -68,6 +69,7 @@ export class BooksStore {
   readonly categoryRows = signal<Category[]>([]);
   /** The business's choices for system categories. */
   readonly categoryPrefs = signal<CategoryPreference[]>([]);
+  readonly homeOfficePlans = signal<HomeOfficePlan[]>([]);
   /** Categories with the business's choices applied (names, on or off). */
   readonly categories = computed(() =>
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
@@ -222,6 +224,7 @@ export class BooksStore {
       trips,
       connections,
       prefs,
+      homePlans,
       closes,
       recs,
     ] = await Promise.all([
@@ -234,12 +237,14 @@ export class BooksStore {
       this.backend.select('mileage_logs', { business_id: businessId }),
       this.backend.select('bank_connections', { business_id: businessId }),
       this.backend.select('category_preferences', { business_id: businessId }),
+      this.backend.select('home_office_plans', { business_id: businessId }),
       this.backend.select('period_closes', { business_id: businessId }),
       this.backend.select('reconciliations', { business_id: businessId }),
     ]);
     this.reconciliations.set(recs.sort((a, b) => a.created_at.localeCompare(b.created_at)));
     this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
+    this.homeOfficePlans.set(homePlans);
     if (!this.isDemo) {
       this.members.set(await this.backend.select('business_members', { business_id: businessId }));
       this.invites.set(
@@ -293,6 +298,7 @@ export class BooksStore {
     this.myInvites.set([]);
     this.categoryRows.set([]);
     this.categoryPrefs.set([]);
+    this.homeOfficePlans.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
     this.splits.set([]);
@@ -1169,6 +1175,29 @@ export class BooksStore {
         { business_id: b.id, category_id: c.id, enabled: c.is_active, ...patch },
       ]);
       this.categoryPrefs.update((l) => [...l, p]);
+    }
+  }
+
+  /** The saved home office settings for a year, if any. */
+  homeOfficePlan(year: number): HomeOfficePlan | null {
+    return this.homeOfficePlans().find((p) => p.year === year) ?? null;
+  }
+
+  /** Saves the home office settings and expected costs for a year (creates the row the first time). */
+  async saveHomeOfficePlan(
+    year: number,
+    patch: Partial<Pick<HomeOfficePlan, 'method' | 'office_sqft' | 'home_sqft' | 'months'>>,
+  ): Promise<void> {
+    const b = this.requireBusiness();
+    const existing = this.homeOfficePlan(year);
+    if (existing) {
+      const p = await this.backend.update('home_office_plans', existing.id, patch);
+      this.homeOfficePlans.update((l) => l.map((x) => (x.id === p.id ? p : x)));
+    } else {
+      const [p] = await this.backend.insert('home_office_plans', [
+        { business_id: b.id, year, ...patch },
+      ]);
+      this.homeOfficePlans.update((l) => [...l, p]);
     }
   }
 

@@ -89,6 +89,7 @@ const DEFAULTS: { [T in TableName]?: () => Partial<Tables[T]> } = {
   }),
   bank_connections: () => ({ last_synced_at: null, last_error: null }),
   category_preferences: () => ({ name: null, default_business_use_pct: null, removed: false }),
+  home_office_plans: () => ({ method: 'actual', office_sqft: 0, home_sqft: 0, months: [] }),
 };
 
 const NO_MFA = 'Demo mode has no login, so there is no two-factor sign-in';
