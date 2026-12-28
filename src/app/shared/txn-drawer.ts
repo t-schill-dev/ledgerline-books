@@ -13,6 +13,7 @@ import { extensionOf, fileNameFor, folderForCategory } from '../core/filing';
 import { BooksStore } from '../core/books.store';
 import { categoryGroup } from '../core/categories';
 import { longDate, money } from '../core/format';
+import { Transaction } from '../core/models';
 import { CategorySelect } from './category-select';
 import { SplitsEditor } from './splits-editor';
 import { RuleDialog } from './rule-dialog';
@@ -166,6 +167,34 @@ import { Toast } from './toast.service';
             }
           </div>
         }
+        @if (t.amount < 0 && category()?.kind === 'expense') {
+          <div class="field">
+            <span class="lbl-sm">Equipment</span>
+            @if (t.fixed_asset_id) {
+              <span class="sub" style="font-size: 13px">
+                Counted as a fixed asset and depreciated over several years, not deducted at once.
+                See Reports.
+              </span>
+              <button
+                class="btn sm"
+                type="button"
+                style="justify-self: start"
+                (click)="unlinkAsset(t)"
+              >
+                Deduct it as an expense instead
+              </button>
+            } @else {
+              <button
+                class="btn sm"
+                type="button"
+                style="justify-self: start"
+                (click)="makeAsset(t)"
+              >
+                Make this a fixed asset
+              </button>
+            }
+          </div>
+        }
         @if (category()?.code === 'estimated_tax') {
           <div class="field">
             <label for="dKind">Paid to</label>
@@ -274,6 +303,34 @@ export class TxnDrawer {
   protected readonly category = computed(() =>
     this.store.categoryById().get(this.currentCategory() ?? ''),
   );
+  protected async makeAsset(t: Transaction): Promise<void> {
+    try {
+      await this.store.addFixedAsset(
+        {
+          name: t.payee_name || t.description_raw || 'Equipment',
+          date_acquired: t.txn_date,
+          cost: Math.abs(t.amount),
+          placed_in_service: t.txn_date,
+        },
+        t.id,
+      );
+      this.toast.show('Added to fixed assets. Edit it in Reports.');
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Could not add the asset');
+    }
+  }
+
+  protected async unlinkAsset(t: Transaction): Promise<void> {
+    const id = t.fixed_asset_id;
+    if (!id) return;
+    try {
+      await this.store.deleteFixedAsset(id);
+      this.toast.show('Back to a normal expense');
+    } catch (e) {
+      this.toast.show(e instanceof Error ? e.message : 'Could not change it');
+    }
+  }
+
   protected readonly isMeal = computed(() => this.category()?.code === 'meals');
   protected readonly taxLine = computed(() => {
     const c = this.category();
