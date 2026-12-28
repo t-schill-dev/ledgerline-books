@@ -24,6 +24,7 @@ import { PageHead } from '../layout/page-head';
 export class More {
   protected readonly pages = [
     { path: 'income', label: 'Income', icon: 'income' },
+    { path: 'import', label: 'Import your data', icon: 'files' },
     { path: 'files', label: 'Files', icon: 'files' },
     { path: 'settings', label: 'Settings', icon: 'settings' },
   ];

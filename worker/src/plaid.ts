@@ -33,7 +33,14 @@ export class PlaidError extends Error {
 /** The only way the worker reaches Plaid. Tests replace it with a fake. */
 export interface PlaidApi {
   /** accessToken is given only to re-sign-in to a bank that already exists ("update mode"). */
-  linkToken(o: { userId: string; webhook: string; accessToken?: string; historyDays: number }): Promise<string>;
+  linkToken(o: {
+    userId: string;
+    webhook: string;
+    accessToken?: string;
+    historyDays: number;
+    /** Where an OAuth bank sends the owner back to. Needed for banks such as Chase and Bank of America. */
+    redirectUri?: string;
+  }): Promise<string>;
   exchange(publicToken: string): Promise<{ accessToken: string; itemId: string }>;
   accounts(accessToken: string): Promise<PlaidAccount[]>;
   transactions(
@@ -68,6 +75,7 @@ export function plaidApi(env: Env, doFetch: typeof fetch = fetch): PlaidApi {
         country_codes: ['US'],
         user: { client_user_id: o.userId },
         webhook: o.webhook,
+        ...(o.redirectUri ? { redirect_uri: o.redirectUri } : {}),
         ...(o.accessToken
           ? { access_token: o.accessToken }
           : {

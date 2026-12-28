@@ -22,6 +22,8 @@ export interface Env {
   /** Needed by the webhook, which has no signed-in user, and to store encrypted tokens (secret). */
   SUPABASE_SERVICE_ROLE_KEY?: string;
   BANK_FIRST_SYNC_DAYS?: string;
+  /** Address Plaid sends the owner back to after an OAuth bank (Chase, Bank of America). Must also be allowed in the Plaid dashboard. Empty = not sent. */
+  PLAID_REDIRECT_URI?: string;
   FEATURE_MCP?: string;
   /** Lets the TRTS hub read the books over HTTP with a token the owner makes. Off by default. */
   FEATURE_HUB_API?: string;

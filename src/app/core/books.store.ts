@@ -937,15 +937,18 @@ export class BooksStore {
   // ------------------------------------------------------------ bank connections
 
   /** A one-time token for Plaid's sign-in window; pass a connection to sign in to it again. */
-  async bankLinkToken(c?: BankConnection): Promise<string> {
+  async bankLinkToken(c?: BankConnection, historyDays?: number): Promise<string> {
     const b = this.requireBusiness();
-    return (await this.aiClient().bankLinkToken(b.id, c?.id)).link_token;
+    return (await this.aiClient().bankLinkToken(b.id, c?.id, historyDays)).link_token;
   }
 
   /** Saves a finished Plaid sign-in, then loads what the first sync brought in. */
-  async connectBank(e: Enrollment): Promise<{ inserted: number; error?: string }> {
+  async connectBank(
+    e: Enrollment,
+    historyDays?: number,
+  ): Promise<{ inserted: number; error?: string }> {
     const b = this.requireBusiness();
-    const r = await this.aiClient().bankEnroll(b.id, e);
+    const r = await this.aiClient().bankEnroll(b.id, e, historyDays);
     await this.reload();
     await this.suggestForNew();
     return { inserted: r.sync.inserted, error: r.sync.error };

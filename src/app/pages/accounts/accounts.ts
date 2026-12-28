@@ -7,6 +7,7 @@ import { PageHead } from '../../layout/page-head';
 import { AccountForm, accountTypeLabel } from '../../shared/account-form';
 import { Modal } from '../../shared/modal';
 import { Toast } from '../../shared/toast.service';
+import { readGuided } from '../../core/guided-import-state';
 
 @Component({
   selector: 'app-accounts',
@@ -16,8 +17,15 @@ import { Toast } from '../../shared/toast.service';
       title="Accounts"
       sub="Bank, card and payment accounts. Bank feeds are managed in Settings."
     >
+      <a class="btn" routerLink="/import">Import your data</a>
       <button class="btn primary" type="button" (click)="adding.set(true)">Add account</button>
     </app-page-head>
+    @if (!guidedFinished()) {
+      <p class="sub" role="note">
+        Loading your first data? <a routerLink="/import">Import your data</a> shows the order that
+        keeps duplicates out: accounts, then bank connections, then files.
+      </p>
+    }
     @if (store.accounts().length) {
       <div class="grid g-kpi" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
         @for (a of store.accounts(); track a.id) {
@@ -62,6 +70,9 @@ export class Accounts {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly adding = signal(false);
+  protected guidedFinished(): boolean {
+    return readGuided(this.store.business()?.id).finished;
+  }
   protected readonly money = money;
   protected readonly typeLabel = accountTypeLabel;
 

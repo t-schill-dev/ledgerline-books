@@ -28,6 +28,8 @@ interface PlaidHandler {
 interface PlaidGlobal {
   create(options: {
     token: string;
+    /** The address the bank sent the owner back to, when returning from an OAuth bank. */
+    receivedRedirectUri?: string;
     onSuccess: (publicToken: string, metadata: LinkMetadata) => void;
     onExit?: (error: { display_message?: string; error_message?: string } | null) => void;
   }): PlaidHandler;
@@ -54,11 +56,16 @@ function load(): Promise<PlaidGlobal> {
  * the window. In "update mode" (signing in again) there is no new public token, so it resolves
  * with an empty token.
  */
-export async function openPlaidLink(linkToken: string, update = false): Promise<Enrollment | null> {
+export async function openPlaidLink(
+  linkToken: string,
+  update = false,
+  receivedRedirectUri?: string,
+): Promise<Enrollment | null> {
   const plaid = await load();
   return new Promise((resolve, reject) => {
     const handler = plaid.create({
       token: linkToken,
+      ...(receivedRedirectUri ? { receivedRedirectUri } : {}),
       onSuccess: (publicToken, metadata) => {
         if (update) return resolve({ publicToken: '', institution: 'Bank' });
         const e = parseEnrollment(publicToken, metadata);

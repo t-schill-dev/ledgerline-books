@@ -110,6 +110,15 @@ describe('bank feed is off by default', () => {
   });
 });
 
+describe('first sync length', () => {
+  it('reads the history the owner chose when connecting, not only the default', async () => {
+    const { app, plaid } = setup();
+    await app('/v1/bank/enroll', post({ ...enrollBody, history_days: 730 }));
+    const call = plaid.calls.find((c) => c.fn === 'transactions')!;
+    expect((call.q as { start_date: string }).start_date).toBe('2024-12-12');
+  });
+});
+
 describe('link token', () => {
   it('hands out a link token for the owner and points the webhook at this worker', async () => {
     const { app, plaid } = setup();
@@ -121,6 +130,21 @@ describe('link token', () => {
       historyDays: 90,
     });
     expect(plaid.calls[0]!.token).toBeUndefined();
+  });
+  it('uses the history length the owner picked, only from the allowed choices', async () => {
+    const { app, plaid } = setup();
+    await app('/v1/bank/link-token', post({ business_id: BIZ, history_days: 365 }));
+    expect(plaid.calls[0]!.q).toMatchObject({ historyDays: 365 });
+    await app('/v1/bank/link-token', post({ business_id: BIZ, history_days: 5000 }));
+    expect(plaid.calls[1]!.q).toMatchObject({ historyDays: 90 });
+  });
+  it('sends the redirect address only when it is a set https address', async () => {
+    const { app, plaid } = setup(undefined, { ...ENV_BANK, PLAID_REDIRECT_URI: 'https://books.example.test/import' });
+    await app('/v1/bank/link-token', post({ business_id: BIZ }));
+    expect(plaid.calls[0]!.q).toMatchObject({ redirectUri: 'https://books.example.test/import' });
+    const other = setup(undefined, { ...ENV_BANK, PLAID_REDIRECT_URI: 'http://insecure.test' });
+    await other.app('/v1/bank/link-token', post({ business_id: BIZ }));
+    expect((other.plaid.calls[0]!.q as { redirectUri?: string }).redirectUri).toBeUndefined();
   });
   it('refuses a business that is not the caller’s', async () => {
     const { app, db, plaid } = setup();
