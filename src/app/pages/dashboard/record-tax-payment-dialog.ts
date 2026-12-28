@@ -33,6 +33,18 @@ import { Toast } from '../../shared/toast.service';
         ><input id="pAmt" type="number" min="0" step="0.01" [(ngModel)]="amount" />
       </div>
       <div class="field" style="grid-column: 1 / -1">
+        <label for="pKind">Paid to</label>
+        <select id="pKind" [(ngModel)]="kind">
+          <option value="federal">Federal (IRS)</option>
+          <option value="state">State</option>
+        </select>
+        @if (kind === 'state') {
+          <span class="sub" style="font-size:13px">
+            State payments are recorded but not counted toward the federal safe harbor.
+          </span>
+        }
+      </div>
+      <div class="field" style="grid-column: 1 / -1">
         <label for="pAcct">Paid from</label>
         <select id="pAcct" [(ngModel)]="accountId">
           @for (a of store.accounts(); track a.id) {
@@ -70,6 +82,7 @@ export class RecordTaxPaymentDialog implements OnInit {
   protected amount: number | null = null;
   protected accountId: string | null = null;
   protected memo = '';
+  protected kind: 'federal' | 'state' = 'federal';
 
   ngOnInit(): void {
     this.accountId = this.store.accounts().find((a) => a.is_active)?.id ?? null;
@@ -89,8 +102,9 @@ export class RecordTaxPaymentDialog implements OnInit {
           txn_date: this.date,
           amount: -amt,
           account_id: this.accountId,
-          payee_name: `Estimated tax ${this.label()}`,
-          description_raw: `Estimated tax ${this.label()}`,
+          payee_name: `Estimated ${this.kind} tax ${this.label()}`,
+          description_raw: `Estimated ${this.kind} tax ${this.label()}`,
+          tax_payment_kind: this.kind,
           category_id: cat.id,
           memo: this.memo.trim() || null,
           source: 'manual',

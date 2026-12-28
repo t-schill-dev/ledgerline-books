@@ -145,6 +145,19 @@ import { Toast } from './toast.service';
             Split across categories
           </button>
         }
+        @if (category()?.code === 'estimated_tax') {
+          <div class="field">
+            <label for="dKind">Paid to</label>
+            <select
+              id="dKind"
+              [ngModel]="t.tax_payment_kind ?? 'federal'"
+              (ngModelChange)="save({ tax_payment_kind: $event })"
+            >
+              <option value="federal">Federal (IRS)</option>
+              <option value="state">State (not counted in the federal safe harbor)</option>
+            </select>
+          </div>
+        }
         <div class="field">
           <label for="dMemo">Notes</label>
           <input
