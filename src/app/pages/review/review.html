@@ -69,10 +69,10 @@
     @if (r.heading) {
       <h3 style="margin: 14px 0 4px; font-size: 14px">{{ r.heading }}</h3>
     }
-    <div class="review-item" style="grid-template-columns: auto minmax(0, 1fr) auto">
+    <div class="review-item">
       <input
         type="checkbox"
-        style="margin-top: 4px"
+        style="margin-top: 4px; align-self: start"
         [attr.aria-label]="'Select ' + (t.payee_name || t.description_raw)"
         [checked]="selected().has(t.id)"
         (change)="toggle(t.id)"

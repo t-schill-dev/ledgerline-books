@@ -484,7 +484,8 @@ th.amt {
 }
 .review-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* checkbox, then the details; the category chips sit on their own row under the details */
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 10px 16px;
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
@@ -542,11 +543,12 @@ th.amt {
   background: var(--accent);
 }
 .review-actions {
+  grid-column: 2;
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 .review-actions select {
   border: 1px solid var(--line);
@@ -1036,12 +1038,6 @@ label.btn {
     height: 7px;
     border-radius: 50%;
     background: var(--warn);
-  }
-  .review-item {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .review-actions {
-    justify-content: flex-start;
   }
   .kpi .val {
     font-size: 22px;
