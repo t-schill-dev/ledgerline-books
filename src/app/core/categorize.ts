@@ -75,7 +75,7 @@ export function suggest(
   rules: CategorizationRule[],
   history: Pick<
     Transaction,
-    'payee_name' | 'description_raw' | 'category_id' | 'review_status' | 'txn_date'
+    'payee_name' | 'description_raw' | 'category_id' | 'review_status' | 'txn_date' | 'amount'
   >[],
 ): Suggestion | null {
   const rule = [...rules]
@@ -96,6 +96,8 @@ export function suggest(
   const past = history
     .filter((h) => h.review_status === 'reviewed' && h.category_id)
     .filter((h) => (normalize(h.payee_name) || normalize(h.description_raw)) === key)
+    // Money out and money in are different things: an expense never borrows an income category.
+    .filter((h) => Math.sign(h.amount) === Math.sign(t.amount))
     .sort((a, b) => b.txn_date.localeCompare(a.txn_date))[0];
   if (!past) return null;
   return {

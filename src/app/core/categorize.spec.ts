@@ -61,6 +61,7 @@ describe('categorize', () => {
         category_id: 'car',
         review_status: 'reviewed' as const,
         txn_date: '2026-01-02',
+        amount: -30,
       },
       {
         payee_name: 'Shell',
@@ -68,6 +69,7 @@ describe('categorize', () => {
         category_id: 'old',
         review_status: 'reviewed' as const,
         txn_date: '2025-12-01',
+        amount: -30,
       },
     ];
     const s = suggest(txn, [], history);
@@ -76,6 +78,27 @@ describe('categorize', () => {
     expect(
       suggest({ ...txn, payee_name: 'New Vendor', description_raw: 'NEW VENDOR' }, [], history),
     ).toBeNull();
+  });
+
+  it('does not suggest an income category for money out', () => {
+    const history = [
+      {
+        payee_name: 'United Airlines',
+        description_raw: 'United Airlines',
+        category_id: 'sales',
+        review_status: 'reviewed' as const,
+        txn_date: '2026-12-08',
+        amount: 500,
+      },
+    ];
+    const out = {
+      account_id: 'a1',
+      amount: -500,
+      description_raw: 'United Airlines',
+      payee_name: 'United Airlines',
+    };
+    expect(suggest(out, [], history)).toBeNull();
+    expect(suggest({ ...out, amount: 500 }, [], history)?.category_id).toBe('sales');
   });
 
   it('cleans payee names from bank descriptions', () => {
