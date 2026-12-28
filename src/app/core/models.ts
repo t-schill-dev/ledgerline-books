@@ -99,6 +99,19 @@ export interface CategoryPreference {
   created_at: string;
 }
 
+/** Money a client has agreed to pay but has not paid yet. Not income until it arrives. */
+export interface ExpectedIncome {
+  id: Id;
+  business_id: Id;
+  payer: string;
+  description: string | null;
+  amount: number;
+  expected_date: string | null;
+  status: 'pending' | 'received';
+  notes: string | null;
+  created_at: string;
+}
+
 /** Equipment that is depreciated over several years instead of deducted at once. */
 export interface FixedAsset {
   id: Id;
@@ -404,6 +417,7 @@ export interface Tables {
   category_preferences: CategoryPreference;
   home_office_plans: HomeOfficePlan;
   fixed_assets: FixedAsset;
+  expected_income: ExpectedIncome;
   transactions: Transaction;
   reconciliations: Reconciliation;
   transaction_splits: TransactionSplit;

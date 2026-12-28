@@ -8,6 +8,8 @@ import {
   safeHarbor,
   SafeHarborInputs,
   taxParams,
+  withPendingIncome,
+  yearFraction,
   yearTotals,
 } from './tax';
 import { homeOfficeYear } from './home-office';
@@ -75,6 +77,27 @@ export function createTaxPlan(store: BooksStore, year: () => number) {
     }),
   );
 
+  /**
+   * Income agreed but not paid yet, expected this year (or overdue). Entries dated in a later year
+   * are left out. It is not income until it arrives, so it is only used for the "if it all arrives"
+   * view below.
+   */
+  const pendingIncome = computed(() => {
+    const end = `${year()}-12-31`;
+    return store
+      .expectedIncome()
+      .filter((e) => e.status === 'pending' && (!e.expected_date || e.expected_date <= end));
+  });
+  const pendingTotal = computed(() => pendingIncome().reduce((s, e) => s + e.amount, 0));
+  const estimateIfPending = computed(() =>
+    estimateTax(withPendingIncome(totals(), pendingTotal(), yearFraction(year(), asOf())), {
+      params: params(),
+      asOf: asOf(),
+      otherIncome: store.profile()?.other_income_estimate ?? 0,
+      stateRate: store.profile()?.state_tax_rate ?? 0,
+    }),
+  );
+
   // Re-read the saved numbers when the year or the business changes.
   const edits = signal<{ key: string; value: SafeHarborInputs } | null>(null);
   const key = computed(() => storageKey(store.business()?.id, year()));
@@ -109,6 +132,10 @@ export function createTaxPlan(store: BooksStore, year: () => number) {
     asOf,
     params,
     homeOffice,
+    depreciation,
+    pendingIncome,
+    pendingTotal,
+    estimateIfPending,
     totals,
     estimate,
     inputs,

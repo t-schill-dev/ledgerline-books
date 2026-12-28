@@ -25,6 +25,12 @@
       @if (totals().incomeBack) {
         · {{ money0(totals().incomeBack) }} taken back (refunds or negative entries)
       }
+      @if (plan.pendingTotal()) {
+        ·
+        <a routerLink="/reports" fragment="pending-income" data-testid="dash-pending"
+          >{{ money0(plan.pendingTotal()) }} more expected</a
+        >
+      }
     </span>
   </div>
   <div class="panel kpi">
@@ -44,9 +50,8 @@
     <div class="panel kpi">
       <span class="lbl">Owed to you</span><span class="val">{{ money0(owedTotal()) }}</span>
       <span class="note"
-        >{{ owed().length }} personally paid
-        {{ owed().length === 1 ? 'expense' : 'expenses' }} not reimbursed yet.
-        <a routerLink="/transactions/expenses">See them</a></span
+        >{{ owed().length }} personally paid {{ owed().length === 1 ? 'expense' : 'expenses' }} not
+        reimbursed yet. <a routerLink="/transactions/expenses">See them</a></span
       >
     </div>
   }
@@ -124,7 +129,9 @@
           type="button"
           class="dot"
           [class.on]="slide() === i"
-          [attr.aria-label]="i === 0 ? 'Income and expenses by month' : 'Income by source and expenses by category'"
+          [attr.aria-label]="
+            i === 0 ? 'Income and expenses by month' : 'Income by source and expenses by category'
+          "
           [attr.aria-pressed]="slide() === i"
           (click)="slide.set(i)"
         ></button>
@@ -168,6 +175,12 @@
       <dd>{{ money0(tax().savedIncome) }}</dd>
       <dt>Projected {{ year }} federal tax</dt>
       <dd>{{ money0(tax().federalTotal) }}</dd>
+      @if (plan.pendingTotal()) {
+        <dt>If {{ money0(plan.pendingTotal()) }} pending arrives</dt>
+        <dd data-testid="dash-if-pending">
+          {{ money0(plan.estimateIfPending().federalTotal) }}
+        </dd>
+      }
       @if (tax().stateTax) {
         <dt>Projected state tax</dt>
         <dd>{{ money0(tax().stateTax) }}</dd>
