@@ -155,7 +155,7 @@ export function deductibleAmount(
   c: Category,
 ): number {
   // A home bill is deducted through the home office worksheet, not on its own category.
-  if (t.home_expense_kind) return 0;
+  if (t.home_expense_kind === 'utilities') return 0;
   // A purchase made into a fixed asset is depreciated, not deducted at once.
   if (t.fixed_asset_id) return 0;
   return (-t.amount * c.deductible_pct * t.business_use_pct) / 10000;
