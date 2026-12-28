@@ -157,8 +157,19 @@ export class Reports {
   // ------------------------------------------------------------ export
   protected exportScheduleC(): void {
     const s = this.schedule();
-    const rows: (string | number)[][] = s.lines.map((l) => [l.line, l.label, l.amount.toFixed(2)]);
-    rows.push(['28', 'Total expenses', s.totalExpenses.toFixed(2)]);
+    const fmt = (l: { line: string; label: string; amount: number }) => [
+      l.line,
+      l.label,
+      l.amount.toFixed(2),
+    ];
+    // Same order as the form: income, line 7, expenses, line 28, home office, line 31.
+    const rows: (string | number)[][] = [
+      ...this.incomeLines().map(fmt),
+      ['7', 'Gross income', s.grossIncome.toFixed(2)],
+      ...this.expenseLines().map(fmt),
+      ['28', 'Total expenses', s.totalExpenses.toFixed(2)],
+    ];
+    if (this.homeOffice()) rows.push(['30', 'Business use of home', this.homeOffice().toFixed(2)]);
     rows.push(['31', 'Net profit', s.netProfit.toFixed(2)]);
     if (this.miles())
       rows.push(['', `Mileage log: ${this.miles()} miles`, this.mileageDeduction().toFixed(2)]);

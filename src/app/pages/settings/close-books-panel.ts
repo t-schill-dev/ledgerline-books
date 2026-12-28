@@ -68,6 +68,28 @@ import { Toast } from '../../shared/toast.service';
             Close {{ label(through()) }}
           </button>
         </div>
+        @if (yearEnd() > through()) {
+          <div style="border-top: 1px solid var(--line); padding-top: 12px">
+            <button
+              class="btn"
+              type="button"
+              data-testid="cb-year"
+              [disabled]="busy() || !!yearProblem()"
+              (click)="closeYear()"
+            >
+              Close everything through {{ label(yearEnd()) }}
+            </button>
+            @if (yearProblem(); as yp) {
+              <p class="sub" style="font-size: 12px; margin: 6px 0 0" data-testid="cb-year-note">
+                {{ yp }}
+              </p>
+            } @else {
+              <p class="sub" style="font-size: 12px; margin: 6px 0 0">
+                Locks every month from {{ label(through()) }} to {{ label(yearEnd()) }} at once.
+              </p>
+            }
+          </div>
+        }
       </div>
     } @else if (!store.ledger().length) {
       <p class="sub" style="margin:0">Add or import some transactions first.</p>
@@ -335,6 +357,31 @@ export class CloseBooksPanel {
     }
   }
 
+  /** December 31 of the year that holds the next month to close. */
+  protected readonly yearEnd = computed(() => {
+    const t = this.through();
+    return t ? `${t.slice(0, 4)}-12-31` : '';
+  });
+  private readonly yearWaiting = computed(() => {
+    const closed = this.store.closedThrough();
+    return this.store
+      .reviewQueue()
+      .filter((t) => t.txn_date <= this.yearEnd() && (!closed || t.txn_date > closed)).length;
+  });
+  protected readonly yearProblem = computed(() => {
+    const end = this.yearEnd();
+    if (!end) return null;
+    if (end > today())
+      return `${monthLabel(end)} has not ended yet. You can close the whole year from ${longDate(
+        `${Number(end.slice(0, 4)) + 1}-01-01`,
+      )}.`;
+    const n = this.yearWaiting();
+    if (n > 0)
+      return `${n} transaction${n === 1 ? '' : 's'} up to ${longDate(end)} still need${
+        n === 1 ? 's' : ''
+      } a look. Finish them in Review first.`;
+    return null;
+  });
   protected readonly latest = computed(() => reopenTarget(this.store.closes()).latest);
   protected readonly backTo = computed(() => reopenTarget(this.store.closes()).backTo);
   protected readonly history = computed(() => [...this.store.closes()].reverse());
@@ -352,6 +399,26 @@ export class CloseBooksPanel {
       this.toast.show(`${monthLabel(through)} is closed and locked`);
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'Could not close the month');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Closes every month from the next one through December 31, in order. */
+  protected async closeYear(): Promise<void> {
+    const end = this.yearEnd();
+    if (!end || this.yearProblem()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      let next = this.through();
+      while (next && next <= end) {
+        await this.store.closePeriod(next);
+        next = nextMonthEnd(next);
+      }
+      this.toast.show(`Closed and locked through ${longDate(end)}`);
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'Could not close the year');
     } finally {
       this.busy.set(false);
     }

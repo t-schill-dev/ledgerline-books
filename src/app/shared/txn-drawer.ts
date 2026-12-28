@@ -148,18 +148,16 @@ import { Toast } from './toast.service';
         }
         @if (t.amount < 0 && category()?.kind === 'expense') {
           <div class="field">
-            <label for="dHome">Home office expense</label>
+            <label for="dHome">Home office utility bill</label>
             <select
               id="dHome"
-              [ngModel]="t.home_expense_kind ?? ''"
+              [ngModel]="t.home_expense_kind === 'utilities' ? 'utilities' : ''"
               (ngModelChange)="save({ home_expense_kind: $event || null })"
             >
               <option value="">No</option>
-              <option value="rent">Rent or mortgage interest</option>
-              <option value="utilities">Utilities</option>
-              <option value="other">Internet or renters insurance</option>
+              <option value="utilities">Yes, a utility bill (water, gas, electric)</option>
             </select>
-            @if (t.home_expense_kind) {
+            @if (t.home_expense_kind === 'utilities') {
               <span class="sub" style="font-size: 13px">
                 Counted in Reports under Home office, at your business share. Not deducted again
                 under its category.

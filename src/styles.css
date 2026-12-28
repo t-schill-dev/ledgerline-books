@@ -453,6 +453,13 @@ tr.click {
 tr.click:hover td {
   background: var(--surface-2);
 }
+/* Schedule C total rows (7, 28, 31): a light warm tint, opposite the teal accent. */
+tr.sc-total td {
+  background: var(--warn-soft);
+  border-top: 1px solid var(--warn);
+  border-bottom: 1px solid var(--warn);
+}
+
 td.amt,
 th.amt {
   text-align: right;

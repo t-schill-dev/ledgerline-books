@@ -76,8 +76,8 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 /**
  * The home office deduction for a year.
  * Actual method: each month's rent, utilities and other costs times the business share.
- * A line uses its billed amount (transactions tagged as a home expense) when there is one,
- * otherwise the estimate. Simplified method: $5 per square foot of office (max 300), by month.
+ * Rent and other costs are the same each month, so they use the estimate. Utilities use the
+ * billed amount (transactions tagged as a home utility bill) when there is one, otherwise the estimate. Simplified method: $5 per square foot of office (max 300), by month.
  * `through` (a date) limits the count to months up to and including that date's month, so a
  * year-to-date estimate does not include months that have not happened yet.
  */
@@ -97,7 +97,8 @@ export function homeOfficeYear(
     other: Array(12).fill(0),
   };
   for (const t of ledger) {
-    if (!t.home_expense_kind || t.review_status !== 'reviewed' || t.deleted_at) continue;
+    if (t.home_expense_kind !== 'utilities' || t.review_status !== 'reviewed' || t.deleted_at)
+      continue;
     if (t.excluded_at || !t.txn_date.startsWith(String(year))) continue;
     if (through && t.txn_date > through) continue;
     // Bills count as money out; a refund of a bill (positive amount) takes it back.
