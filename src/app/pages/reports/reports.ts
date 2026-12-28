@@ -7,14 +7,16 @@ import { longDate, money, money0, shortDate, today } from '../../core/format';
 import { postings } from '../../core/splits';
 import { necDueDate, scheduleC, taxParams, vendors1099 } from '../../core/tax';
 import { createTaxPlan } from '../../core/tax-plan';
+import { homeOfficeYear } from '../../core/home-office';
 import { PageHead } from '../../layout/page-head';
 import { SafeHarborPanel } from '../dashboard/safe-harbor';
+import { HomeOfficePanel } from './home-office-panel';
 import { Toast } from '../../shared/toast.service';
 
 /** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
 @Component({
   selector: 'app-reports',
-  imports: [FormsModule, Icon, PageHead, SafeHarborPanel],
+  imports: [FormsModule, Icon, PageHead, SafeHarborPanel, HomeOfficePanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
 })
@@ -45,8 +47,18 @@ export class Reports {
     this.store.business()?.accounting_method === 'accrual' ? 'Accrual basis' : 'Cash basis',
   );
 
+  /** The year's home office worksheet: billed amounts, and estimates for months not billed yet. */
+  protected readonly homeYear = computed(() =>
+    homeOfficeYear(this.store.homeOfficePlan(this.year()), this.store.ledger(), this.year()),
+  );
   protected readonly schedule = computed(() =>
-    scheduleC(this.store.ledger(), this.store.categories(), this.year(), this.store.splits()),
+    scheduleC(
+      this.store.ledger(),
+      this.store.categories(),
+      this.year(),
+      this.store.splits(),
+      this.homeYear().deduction,
+    ),
   );
   protected readonly incomeLines = computed(() =>
     this.schedule().lines.filter((l) => ['1', '2', '4', '6'].includes(l.line)),

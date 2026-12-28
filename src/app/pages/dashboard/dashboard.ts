@@ -12,7 +12,6 @@ import {
   timeframeStart,
   Timeframe,
   vendors1099,
-  yearTotals,
 } from '../../core/tax';
 import { createTaxPlan, TAX_DISCLAIMER } from '../../core/tax-plan';
 import { PageHead } from '../../layout/page-head';
@@ -55,15 +54,8 @@ export class Dashboard {
   });
   protected readonly subtitle = `Year to date, Jan 1 to ${longDate(this.asOf)}`;
 
-  protected readonly totals = computed(() =>
-    yearTotals(
-      this.store.ledger(),
-      this.store.categories(),
-      this.year,
-      this.asOf,
-      this.store.splits(),
-    ),
-  );
+  /** Same figures as Reports, including the home office deduction. */
+  protected readonly totals = this.plan.totals;
   protected readonly params = computed(() =>
     taxParams(this.store.taxParameters(), this.year, this.filing()),
   );

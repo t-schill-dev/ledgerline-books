@@ -135,6 +135,8 @@ export interface YearTotals {
   deductible: number;
   profit: number;
   estimatedPaid: number;
+  /** Home office deduction, included in `deductible` and `profit`. */
+  homeOffice: number;
   deposits: number;
   /** Money in and money out by month (refunds are not netted in). */
   byMonth: { income: number; expenses: number }[];
@@ -147,9 +149,11 @@ const PL_INCOME = new Set(['income']);
 const PL_EXPENSE = new Set(['expense', 'cogs']);
 
 export function deductibleAmount(
-  t: Pick<Transaction, 'amount' | 'business_use_pct'>,
+  t: Pick<Transaction, 'amount' | 'business_use_pct' | 'home_expense_kind'>,
   c: Category,
 ): number {
+  // A home bill is deducted through the home office worksheet, not on its own category.
+  if (t.home_expense_kind) return 0;
   return (-t.amount * c.deductible_pct * t.business_use_pct) / 10000;
 }
 
@@ -163,6 +167,8 @@ export function yearTotals(
   year: number,
   through?: string,
   splits: readonly TransactionSplit[] = [],
+  /** The home office deduction (worked out in home-office.ts), counted as one more deduction. */
+  homeOffice = 0,
 ): YearTotals {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const out: YearTotals = {
@@ -175,6 +181,7 @@ export function yearTotals(
     deductible: 0,
     profit: 0,
     estimatedPaid: 0,
+    homeOffice: 0,
     deposits: 0,
     byMonth: Array.from({ length: 12 }, () => ({ income: 0, expenses: 0 })),
     byCategory: [],
@@ -192,7 +199,8 @@ export function yearTotals(
     const c = byId.get(p.category_id ?? '');
     if (!c) continue;
     const m = Number(t.txn_date.slice(5, 7)) - 1;
-    if (c.code === 'estimated_tax' && t.tax_payment_kind !== 'state') out.estimatedPaid += -t.amount;
+    if (c.code === 'estimated_tax' && t.tax_payment_kind !== 'state')
+      out.estimatedPaid += -t.amount;
     // Schedule B interest is not business income on Schedule C.
     if (PL_INCOME.has(c.kind) && c.code !== 'interest_income') {
       out.income += t.amount;
@@ -215,6 +223,8 @@ export function yearTotals(
       cats.set(c.id, row);
     }
   }
+  out.homeOffice = homeOffice;
+  out.deductible += homeOffice;
   out.profit = out.income - out.deductible;
   out.byCategory = [...cats.values()].sort((a, b) => b.amount - a.amount);
   return out;
@@ -442,6 +452,8 @@ export function scheduleC(
   categories: Category[],
   year: number,
   splits: readonly TransactionSplit[] = [],
+  /** Home office worksheet amount, added to line 30. */
+  homeOfficeExtra = 0,
 ): { lines: ScheduleCLine[]; totalExpenses: number; grossIncome: number; netProfit: number } {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const lines = new Map<string, { names: Set<string>; amount: number }>();
@@ -460,6 +472,7 @@ export function scheduleC(
       add(c.schedule_c_line, c.name, c.code === 'refunds' ? -t.amount : t.amount);
     else if (PL_EXPENSE.has(c.kind)) add(c.schedule_c_line, c.name, deductibleAmount(t, c));
   }
+  if (homeOfficeExtra > 0) add('30', 'Business use of home', homeOfficeExtra);
   const get = (l: string) => lines.get(l)?.amount ?? 0;
   const grossIncome = get('1') - get('2') - get('4') + get('6');
   // Lines 8 to 27 add up to line 28; business use of home (line 30) comes after.

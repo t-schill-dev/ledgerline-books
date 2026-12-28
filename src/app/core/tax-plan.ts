@@ -10,6 +10,7 @@ import {
   taxParams,
   yearTotals,
 } from './tax';
+import { homeOfficeYear } from './home-office';
 
 /** Shown wherever tax figures appear. These are estimates, not advice, and nothing is filed. */
 export const TAX_DISCLAIMER =
@@ -47,7 +48,20 @@ export function createTaxPlan(store: BooksStore, year: () => number) {
   const params = computed(() =>
     taxParams(store.taxParameters(), year(), store.profile()?.filing_status ?? 'single'),
   );
-  const totals = computed(() => yearTotals(store.ledger(), store.categories(), year(), asOf()));
+  /** Home office deduction up to today: billed amounts, and the estimate for months not billed yet. */
+  const homeOffice = computed(() =>
+    homeOfficeYear(store.homeOfficePlan(year()), store.ledger(), year(), asOf()),
+  );
+  const totals = computed(() =>
+    yearTotals(
+      store.ledger(),
+      store.categories(),
+      year(),
+      asOf(),
+      store.splits(),
+      homeOffice().deduction,
+    ),
+  );
   const estimate = computed(() =>
     estimateTax(totals(), {
       params: params(),
@@ -87,7 +101,18 @@ export function createTaxPlan(store: BooksStore, year: () => number) {
   /** The figures come from an earlier year when this year is not on file yet. */
   const staleFigures = computed(() => params().year !== year());
 
-  return { asOf, params, totals, estimate, inputs, setInputs, payments, harbor, staleFigures };
+  return {
+    asOf,
+    params,
+    homeOffice,
+    totals,
+    estimate,
+    inputs,
+    setInputs,
+    payments,
+    harbor,
+    staleFigures,
+  };
 }
 
 export type TaxPlan = ReturnType<typeof createTaxPlan>;

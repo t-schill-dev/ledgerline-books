@@ -99,6 +99,28 @@ export interface CategoryPreference {
   created_at: string;
 }
 
+export type HomeLine = 'rent' | 'utilities' | 'other';
+
+/** One month of expected home costs, and whether the home office was in use that month. */
+export interface HomeOfficeMonth {
+  in_business: boolean;
+  est_rent: number;
+  est_utilities: number;
+  est_other: number;
+}
+
+/** Home office settings and expected costs for one tax year. */
+export interface HomeOfficePlan {
+  id: Id;
+  business_id: Id;
+  year: number;
+  method: 'actual' | 'simplified';
+  office_sqft: number;
+  home_sqft: number;
+  months: HomeOfficeMonth[];
+  created_at: string;
+}
+
 export type ReviewStatus = 'needs_review' | 'reviewed';
 export type SuggestionSource = 'rule' | 'past_match' | 'ai';
 
@@ -138,6 +160,8 @@ export interface Transaction {
   owner_paid?: boolean;
   /** Estimated tax payments only: federal (default) or state. State payments are kept out of the federal safe harbor. */
   tax_payment_kind?: 'federal' | 'state';
+  /** A home bill counted by the home office worksheet instead of its own category (so never deducted twice). */
+  home_expense_kind?: 'rent' | 'utilities' | 'other' | null;
   /** The repayment transaction (an Owner draw) that paid this one back; null while still owed. */
   reimbursed_by?: Id | null;
   created_at: string;
@@ -360,6 +384,7 @@ export interface Tables {
   accounts: Account;
   categories: Category;
   category_preferences: CategoryPreference;
+  home_office_plans: HomeOfficePlan;
   transactions: Transaction;
   reconciliations: Reconciliation;
   transaction_splits: TransactionSplit;

@@ -145,6 +145,27 @@ import { Toast } from './toast.service';
             Split across categories
           </button>
         }
+        @if (t.amount < 0 && category()?.kind === 'expense') {
+          <div class="field">
+            <label for="dHome">Home office expense</label>
+            <select
+              id="dHome"
+              [ngModel]="t.home_expense_kind ?? ''"
+              (ngModelChange)="save({ home_expense_kind: $event || null })"
+            >
+              <option value="">No</option>
+              <option value="rent">Rent or mortgage interest</option>
+              <option value="utilities">Utilities</option>
+              <option value="other">Internet or renters insurance</option>
+            </select>
+            @if (t.home_expense_kind) {
+              <span class="sub" style="font-size: 13px">
+                Counted in Reports under Home office, at your business share. Not deducted again
+                under its category.
+              </span>
+            }
+          </div>
+        }
         @if (category()?.code === 'estimated_tax') {
           <div class="field">
             <label for="dKind">Paid to</label>
