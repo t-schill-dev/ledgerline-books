@@ -19,6 +19,7 @@ import {
   CategoryPreference,
   HomeOfficePlan,
   FixedAsset,
+  ExpectedIncome,
   BusinessInvite,
   BusinessMember,
   PendingInvite,
@@ -72,6 +73,7 @@ export class BooksStore {
   readonly categoryPrefs = signal<CategoryPreference[]>([]);
   readonly homeOfficePlans = signal<HomeOfficePlan[]>([]);
   readonly fixedAssets = signal<FixedAsset[]>([]);
+  readonly expectedIncome = signal<ExpectedIncome[]>([]);
   /** Categories with the business's choices applied (names, on or off). */
   readonly categories = computed(() =>
     effectiveCategories(this.categoryRows(), this.categoryPrefs()),
@@ -228,6 +230,7 @@ export class BooksStore {
       prefs,
       homePlans,
       assets,
+      expected,
       closes,
       recs,
     ] = await Promise.all([
@@ -242,6 +245,7 @@ export class BooksStore {
       this.backend.select('category_preferences', { business_id: businessId }),
       this.backend.select('home_office_plans', { business_id: businessId }),
       this.backend.select('fixed_assets', { business_id: businessId }),
+      this.backend.select('expected_income', { business_id: businessId }),
       this.backend.select('period_closes', { business_id: businessId }),
       this.backend.select('reconciliations', { business_id: businessId }),
     ]);
@@ -249,6 +253,9 @@ export class BooksStore {
     this.closes.set(closes.sort((a, b) => a.closed_at.localeCompare(b.closed_at)));
     this.categoryPrefs.set(prefs);
     this.homeOfficePlans.set(homePlans);
+    this.expectedIncome.set(
+      expected.sort((a, b) => (a.expected_date ?? '9999').localeCompare(b.expected_date ?? '9999')),
+    );
     this.fixedAssets.set(
       assets.sort((a, b) => a.placed_in_service.localeCompare(b.placed_in_service)),
     );
@@ -307,6 +314,7 @@ export class BooksStore {
     this.categoryPrefs.set([]);
     this.homeOfficePlans.set([]);
     this.fixedAssets.set([]);
+    this.expectedIncome.set([]);
     this.accounts.set([]);
     this.transactions.set([]);
     this.splits.set([]);
@@ -1251,6 +1259,37 @@ export class BooksStore {
     }
     await this.backend.remove('fixed_assets', { id });
     this.fixedAssets.update((l) => l.filter((x) => x.id !== id));
+  }
+
+  async addExpectedIncome(
+    row: Pick<ExpectedIncome, 'payer' | 'amount'> &
+      Partial<Pick<ExpectedIncome, 'description' | 'expected_date' | 'notes'>>,
+  ): Promise<void> {
+    const b = this.requireBusiness();
+    const [r] = await this.backend.insert('expected_income', [{ business_id: b.id, ...row }]);
+    this.expectedIncome.update((l) =>
+      [...l, r].sort((x, y) =>
+        (x.expected_date ?? '9999').localeCompare(y.expected_date ?? '9999'),
+      ),
+    );
+  }
+
+  async updateExpectedIncome(
+    id: string,
+    patch: Partial<
+      Pick<
+        ExpectedIncome,
+        'payer' | 'description' | 'amount' | 'expected_date' | 'status' | 'notes'
+      >
+    >,
+  ): Promise<void> {
+    const r = await this.backend.update('expected_income', id, patch);
+    this.expectedIncome.update((l) => l.map((x) => (x.id === id ? r : x)));
+  }
+
+  async deleteExpectedIncome(id: string): Promise<void> {
+    await this.backend.remove('expected_income', { id });
+    this.expectedIncome.update((l) => l.filter((x) => x.id !== id));
   }
 
   private async updateOwnCategory(id: string, patch: Partial<Category>): Promise<void> {

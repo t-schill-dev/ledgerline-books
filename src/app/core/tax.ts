@@ -373,6 +373,29 @@ export function qbiFactor(preQbi: number, p: TaxParams): number {
  * (phased out above the threshold, since consulting and training are specified
  * service businesses), then the brackets. State is a flat rate on profit.
  */
+/** The share of the tax year that has passed on `asOf` (the as-of day counts, so Dec 31 is 1). */
+export function yearFraction(year: number, asOf: string): number {
+  const start = Date.parse(`${year}-01-01`);
+  const end = Date.parse(`${year + 1}-01-01`);
+  const now = Math.min(Math.max(Date.parse(asOf) + 864e5, start + 864e5), end);
+  return (now - start) / (end - start);
+}
+
+/**
+ * The same totals as if `extra` more income arrives by the end of the year. The tax estimate
+ * projects the year from the part so far, so the extra is scaled down to match: the projection
+ * then rises by exactly `extra`.
+ */
+export function withPendingIncome(totals: YearTotals, extra: number, frac: number): YearTotals {
+  if (!(extra > 0)) return totals;
+  return {
+    ...totals,
+    income: totals.income + extra,
+    incomeIn: totals.incomeIn + extra,
+    profit: totals.profit + extra * frac,
+  };
+}
+
 export function estimateTax(
   totals: YearTotals,
   opts: {
@@ -383,11 +406,8 @@ export function estimateTax(
   },
 ): TaxEstimate {
   const p = opts.params;
-  const start = Date.parse(`${p.year}-01-01`);
-  const end = Date.parse(`${p.year + 1}-01-01`);
-  // Count the as-of day itself, so Dec 31 means the full year.
-  const now = Math.min(Math.max(Date.parse(opts.asOf) + 864e5, start + 864e5), end);
-  const frac = (now - start) / (end - start);
+  // Counts the as-of day itself, so Dec 31 means the full year.
+  const frac = yearFraction(p.year, opts.asOf);
   const proj = totals.profit / frac;
 
   const sx = seTax(proj, p);

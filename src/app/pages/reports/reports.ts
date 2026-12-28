@@ -10,6 +10,7 @@ import { createTaxPlan } from '../../core/tax-plan';
 import { homeOfficeYear } from '../../core/home-office';
 import { depreciationForYear } from '../../core/depreciation';
 import { FixedAssetsPanel } from './fixed-assets-panel';
+import { PendingIncomePanel } from './pending-income-panel';
 import { PageHead } from '../../layout/page-head';
 import { SafeHarborPanel } from '../dashboard/safe-harbor';
 import { HomeOfficePanel } from './home-office-panel';
@@ -18,7 +19,15 @@ import { Toast } from '../../shared/toast.service';
 /** Schedule C summary, 1099-NEC vendors, mileage log and an export for the accountant. */
 @Component({
   selector: 'app-reports',
-  imports: [FormsModule, Icon, PageHead, SafeHarborPanel, HomeOfficePanel, FixedAssetsPanel],
+  imports: [
+    FormsModule,
+    Icon,
+    PageHead,
+    SafeHarborPanel,
+    HomeOfficePanel,
+    FixedAssetsPanel,
+    PendingIncomePanel,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
 })
