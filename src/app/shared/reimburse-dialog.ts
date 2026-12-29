@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { BooksStore } from '../core/books.store';
+import { extensionOf, fileNameFor } from '../core/filing';
 import { money, shortDate } from '../core/format';
 import { Modal } from './modal';
 import { Toast } from './toast.service';
@@ -62,6 +63,23 @@ import { Toast } from './toast.service';
         with that option.
       </p>
     }
+    <div class="field">
+      <span class="lbl-sm">Reimbursement file (optional)</span>
+      <span class="sub" style="font-size: 13px">
+        The expense report or proof of payment. It is filed under Statements / Reimbursements and
+        attached to the repayment and to each linked expense.
+      </span>
+      <div class="row" style="gap: 8px">
+        <label class="btn sm"
+          >{{ file() ? 'Change file' : 'Choose a file'
+          }}<input type="file" hidden (change)="pickFile($event)"
+        /></label>
+        @if (file(); as f) {
+          <span style="font-size: 13px; word-break: break-all">{{ f.name }}</span>
+          <button class="btn ghost sm" type="button" (click)="file.set(null)">Remove</button>
+        }
+      </div>
+    </div>
     <div class="row" style="justify-content: flex-end">
       <button class="btn ghost" type="button" (click)="closed.emit()">Cancel</button>
       <button
@@ -84,6 +102,7 @@ export class ReimburseDialog {
   protected readonly shortDate = shortDate;
   protected readonly picked = signal<ReadonlySet<string>>(new Set());
   protected readonly busy = signal(false);
+  protected readonly file = signal<File | null>(null);
   protected readonly repayment = computed(() =>
     this.store.ledger().find((t) => t.id === this.repaymentId()),
   );
@@ -107,11 +126,49 @@ export class ReimburseDialog {
     });
   }
 
+  protected pickFile(e: Event): void {
+    const el = e.target as HTMLInputElement;
+    this.file.set(el.files?.[0] ?? null);
+    el.value = '';
+  }
+
+  /** Saves the reimbursement file on the repayment, then links it to each expense too. */
+  private async attachFile(file: File, ids: string[]): Promise<void> {
+    const r = this.repayment();
+    if (!r) return;
+    const { hash, existing } = await this.store.findDuplicate(file);
+    let fileId = existing?.id;
+    if (!fileId) {
+      const vendor = r.payee_name || r.description_raw || 'Reimbursement';
+      const saved = await this.store.saveFile(file, {
+        file_name: fileNameFor(
+          { date: r.txn_date, vendor, amount: r.amount, kind: 'other' },
+          extensionOf(file.name),
+        ),
+        original_name: file.name,
+        folder_path: 'Statements/Reimbursements',
+        kind: 'other',
+        vendor_name: vendor,
+        amount: r.amount,
+        doc_date: r.txn_date,
+        transaction_id: r.id,
+        hash,
+      });
+      fileId = saved.id;
+    } else {
+      await this.store.linkFile(r.id, fileId);
+    }
+    for (const id of ids) await this.store.linkFile(id, fileId);
+  }
+
   protected async save(): Promise<void> {
     this.busy.set(true);
     try {
-      await this.store.linkReimbursement(this.repaymentId(), [...this.picked()]);
-      this.toast.show('Linked');
+      const ids = [...this.picked()];
+      await this.store.linkReimbursement(this.repaymentId(), ids);
+      const f = this.file();
+      if (f) await this.attachFile(f, ids);
+      this.toast.show(f ? 'Linked, with the file attached' : 'Linked');
       this.closed.emit();
     } finally {
       this.busy.set(false);
