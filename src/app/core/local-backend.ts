@@ -452,6 +452,73 @@ export class LocalBackend implements Backend {
     throw new Error('Merging accounts needs a bank feed, which the demo does not have.');
   }
 
+  async deleteAccount(
+    accountId: string,
+    transactions: 'keep' | 'delete',
+  ): Promise<{ transactions: number }> {
+    const acct = this.read('accounts').find((a) => a['id'] === accountId);
+    if (!acct) throw new Error('Account not found');
+    const mine = this.read('transactions').filter((t) => t['account_id'] === accountId);
+    if (mine.some((t) => t['status'] === 'reconciled'))
+      throw new Error('This account has reconciled activity. Undo the reconciliation first');
+    const closed = this.business(acct['business_id'] as string)['books_closed_through'] as
+      | string
+      | null;
+    if (closed && mine.some((t) => String(t['txn_date']) <= closed))
+      throw new Error(`Books are closed through ${closed}; reopen the period before deleting this account`);
+    if (transactions === 'keep' && mine.length) {
+      let to = this.read('accounts').find(
+        (a) =>
+          a['business_id'] === acct['business_id'] &&
+          a['name'] === 'No account (to sort)' &&
+          a['id'] !== accountId,
+      )?.['id'];
+      if (!to) {
+        const [made] = await this.insert('accounts', [
+          {
+            business_id: acct['business_id'],
+            name: 'No account (to sort)',
+            type: 'checking',
+            source: 'manual',
+            opening_balance: 0,
+            is_active: true,
+          } as never,
+        ]);
+        to = made.id;
+      }
+      this.write(
+        'transactions',
+        this.read('transactions').map((t) =>
+          t['account_id'] === accountId ? { ...t, account_id: to } : t,
+        ),
+      );
+    } else if (transactions === 'delete') {
+      const ids = new Set(mine.map((t) => t['id']));
+      this.write(
+        'transaction_splits',
+        this.read('transaction_splits').filter((r) => !ids.has(r['transaction_id'])),
+      );
+      this.write(
+        'transaction_files',
+        this.read('transaction_files').filter((r) => !ids.has(r['transaction_id'])),
+      );
+      this.write(
+        'transactions',
+        this.read('transactions').filter((t) => t['account_id'] !== accountId),
+      );
+    }
+    for (const t of ['reconciliations', 'categorization_rules', 'import_batches'] as TableName[])
+      this.write(
+        t,
+        this.read(t).filter((r) => r['account_id'] !== accountId),
+      );
+    this.write(
+      'accounts',
+      this.read('accounts').filter((a) => a['id'] !== accountId),
+    );
+    return { transactions: mine.length };
+  }
+
   async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
     if (confirmation !== 'RESET DATA') throw new Error('Type RESET DATA to confirm');
     const closed = this.business(businessId)['books_closed_through'] as string | null;

@@ -135,6 +135,12 @@ export interface Backend {
     intoId: string,
   ): Promise<{ moved: number; duplicates_removed: number }>;
 
+  /**
+   * Owner only: deletes an account. "keep" moves its transactions to the "No account (to sort)"
+   * account, "delete" erases them. Refused for reconciled activity or closed months.
+   */
+  deleteAccount(accountId: string, transactions: 'keep' | 'delete'): Promise<{ transactions: number }>;
+
   uploadFile(path: string, file: Blob): Promise<void>;
   /** A URL the browser can open or download; revoke blob: URLs when done. */
   fileUrl(path: string, downloadName?: string): Promise<string>;

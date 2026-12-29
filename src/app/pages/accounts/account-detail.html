@@ -29,6 +29,9 @@
         Merge into a bank account
       </button>
     }
+    @if (store.isOwner()) {
+      <button class="btn" type="button" (click)="openDelete()">Delete account</button>
+    }
     <button class="btn" type="button" (click)="toggleActive(a)">
       {{ a.is_active ? 'Mark as closed' : 'Reopen' }}
     </button>
@@ -98,6 +101,56 @@
         <button class="btn" type="button" (click)="merging.set(false)">Cancel</button>
         <button class="btn primary" type="button" [disabled]="mergeBusy()" (click)="merge(a)">
           Merge accounts
+        </button>
+      </div>
+    </app-modal>
+  }
+  @if (deleting()) {
+    <app-modal title="Delete {{ a.name }}?" (closed)="deleting.set(false)">
+      <p class="sub" style="margin: 0">
+        This account has {{ rows().length }}
+        {{ rows().length === 1 ? 'transaction' : 'transactions' }}. Its rules and reconciliation
+        history are removed with it. What should happen to the transactions?
+      </p>
+      <label class="row" style="align-items: flex-start; gap: 8px">
+        <input type="radio" name="delMode" [checked]="deleteMode() === 'keep'" (change)="deleteMode.set('keep')" />
+        <span
+          ><b>Keep them.</b> Move them to "No account (to sort)" so you can sort them later. Nothing
+          is lost.</span
+        >
+      </label>
+      <label class="row" style="align-items: flex-start; gap: 8px">
+        <input type="radio" name="delMode" [checked]="deleteMode() === 'delete'" (change)="deleteMode.set('delete')" />
+        <span
+          ><b>Delete them too.</b> They are erased for good, with their split lines and receipt
+          links. This cannot be undone; download a backup first.</span
+        >
+      </label>
+      @if (a.bank_connection_id) {
+        <p class="sub" role="note" style="margin: 0">
+          This account comes from a bank connection. Deleting it does not disconnect the bank; do
+          that in Settings, or the bank may send this account's data again.
+        </p>
+      }
+      @if (deleteMode() === 'delete' && rows().length) {
+        <label class="row" style="gap: 8px">
+          <input type="checkbox" [checked]="deleteSure()" (change)="deleteSure.set($any($event.target).checked)" />
+          I understand {{ rows().length }} {{ rows().length === 1 ? 'transaction' : 'transactions' }}
+          will be erased for good
+        </label>
+      }
+      @if (deleteError()) {
+        <div class="err" role="alert">{{ deleteError() }}</div>
+      }
+      <div class="row" style="justify-content: flex-end">
+        <button class="btn" type="button" (click)="deleting.set(false)">Cancel</button>
+        <button
+          class="btn primary"
+          type="button"
+          [disabled]="deleteBusy() || (deleteMode() === 'delete' && rows().length > 0 && !deleteSure())"
+          (click)="remove(a)"
+        >
+          {{ deleteMode() === 'keep' ? 'Delete account, keep transactions' : 'Delete account and transactions' }}
         </button>
       </div>
     </app-modal>
