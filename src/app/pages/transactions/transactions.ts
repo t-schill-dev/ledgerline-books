@@ -10,6 +10,7 @@ import { Icon } from '../../layout/icon';
 import { PageHead } from '../../layout/page-head';
 import { CategorySelect } from '../../shared/category-select';
 import { ReimburseDialog } from '../../shared/reimburse-dialog';
+import { ReimbursementImportDialog } from '../../shared/reimbursement-import-dialog';
 import { AddTxnDialog } from '../../shared/add-txn-dialog';
 import { ImportDialog } from '../../shared/import-dialog';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -30,6 +31,7 @@ import { Toast } from '../../shared/toast.service';
     ImportDialog,
     CategorySelect,
     ReimburseDialog,
+    ReimbursementImportDialog,
     Icon,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -49,6 +51,7 @@ export class Transactions {
   protected readonly showExcluded = signal(false);
   protected readonly reimbFilter = signal<'all' | 'owed' | 'paid'>('all');
   protected readonly linking = signal<string | null>(null);
+  protected readonly importingReimb = signal(false);
 
   protected readonly title = computed(() =>
     this.kind() === 'income'

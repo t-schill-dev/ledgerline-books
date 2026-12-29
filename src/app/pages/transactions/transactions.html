@@ -18,6 +18,9 @@
   >
     <app-icon name="share-import" />
   </button>
+  <button class="btn" type="button" (click)="importingReimb.set(true)">
+    Import reimbursements
+  </button>
   <button class="btn primary" type="button" (click)="adding.set(true)">
     <app-icon class="lead" name="plus" />Add transaction
   </button>
@@ -135,6 +138,9 @@
 }
 @if (importing()) {
   <app-import-dialog (closed)="importing.set(false)" />
+}
+@if (importingReimb()) {
+  <app-reimbursement-import-dialog (closed)="importingReimb.set(false)" />
 }
 @if (linking(); as id) {
   <app-reimburse-dialog [repaymentId]="id" (closed)="linking.set(null)" />
