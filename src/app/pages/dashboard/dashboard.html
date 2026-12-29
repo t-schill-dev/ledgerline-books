@@ -51,7 +51,10 @@
       <span class="lbl">Owed to you</span><span class="val">{{ money0(owedTotal()) }}</span>
       <span class="note"
         >{{ owed().length }} personally paid {{ owed().length === 1 ? 'expense' : 'expenses' }} not
-        reimbursed yet. <a routerLink="/transactions/expenses">See them</a></span
+        reimbursed yet.
+        <a routerLink="/transactions/expenses" [queryParams]="{ reimbursed: 'owed' }"
+          >See them</a
+        ></span
       >
     </div>
   }
