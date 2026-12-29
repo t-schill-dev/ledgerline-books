@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
@@ -44,12 +52,18 @@ export class Transactions {
   protected readonly q = signal('');
   protected readonly categoryFilter = signal('all');
   protected readonly accountFilter = signal('all');
-  protected readonly yearFilter = signal(String(new Date().getFullYear()));
+  /** "?reimbursed=owed" opens the list on everything still owed, from any year. */
+  readonly reimbursed = input<string>();
+  protected readonly yearFilter = linkedSignal(() =>
+    this.reimbursed() === 'owed' ? 'all' : String(new Date().getFullYear()),
+  );
   protected readonly open = signal<string | null>(null);
   protected readonly adding = signal(false);
   protected readonly importing = signal(false);
   protected readonly showExcluded = signal(false);
-  protected readonly reimbFilter = signal<'all' | 'owed' | 'paid'>('all');
+  protected readonly reimbFilter = linkedSignal<'all' | 'owed' | 'paid'>(() =>
+    this.reimbursed() === 'owed' ? 'owed' : 'all',
+  );
   protected readonly linking = signal<string | null>(null);
   protected readonly importingReimb = signal(false);
 
