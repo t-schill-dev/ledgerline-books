@@ -221,7 +221,7 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                               Mark as not reimbursed
                             </button>
                           }
-                          @if (t.amount < 0) {
+                          @if (t.amount < 0 && !t.owner_paid) {
                             <button
                               class="btn ghost sm"
                               type="button"
