@@ -554,8 +554,19 @@ th.amt {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.review-actions app-category-select {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+/* Accept and Make rule sit at the right edge, in the same place on every row. */
+.review-buttons {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
 }
 .review-actions select {
   border: 1px solid var(--line);
@@ -1306,6 +1317,14 @@ th[aria-sort] .sort-btn span {
   height: 16px;
 }
 
+/* Category picker: fine print with the category's kind, and a warning on a mismatch. */
+.picker-kind {
+  color: var(--muted);
+  font-size: 11.5px;
+  margin-left: 6px;
+}
+.picker-opt .pill.warn {
+  margin-left: 6px;
 /* Guided import: link planned accounts to bank accounts. Stacks into cards on phones. */
 .link-tbl select {
   max-width: 100%;
