@@ -579,6 +579,14 @@ export class BooksStore {
     return r;
   }
 
+  /** Owner only: deletes an account, keeping its transactions (moved to "No account (to sort)") or erasing them. */
+  async deleteAccount(id: string, transactions: 'keep' | 'delete'): Promise<number> {
+    if (!this.isOwner()) throw new Error('Only the owner can delete an account');
+    const r = await this.backend.deleteAccount(id, transactions);
+    await this.reload();
+    return r.transactions;
+  }
+
   restoreTransaction(id: string): Promise<Transaction> {
     return this.updateTransaction(id, { excluded_at: null });
   }

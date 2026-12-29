@@ -40,6 +40,11 @@ export class AccountDetail {
     this.store.accounts().find((a) => a.id === this.id()),
   );
   protected readonly editing = signal(false);
+  protected readonly deleting = signal(false);
+  protected readonly deleteMode = signal<'keep' | 'delete'>('keep');
+  protected readonly deleteSure = signal(false);
+  protected readonly deleteError = signal('');
+  protected readonly deleteBusy = signal(false);
   protected readonly merging = signal(false);
   protected readonly mergeInto = signal<string | null>(null);
   protected readonly mergeError = signal('');
@@ -80,6 +85,35 @@ export class AccountDetail {
   protected async toggleActive(a: Account): Promise<void> {
     await this.store.updateAccount(a.id, { is_active: !a.is_active });
     this.toast.show(a.is_active ? `${a.name} marked as closed` : `${a.name} reopened`);
+  }
+
+  protected openDelete(): void {
+    this.deleteMode.set('keep');
+    this.deleteSure.set(false);
+    this.deleteError.set('');
+    this.deleting.set(true);
+  }
+
+  protected async remove(a: Account): Promise<void> {
+    this.deleteBusy.set(true);
+    this.deleteError.set('');
+    try {
+      const mode = this.deleteMode();
+      const n = await this.store.deleteAccount(a.id, mode);
+      this.deleting.set(false);
+      this.toast.show(
+        n === 0
+          ? `${a.name} deleted`
+          : mode === 'keep'
+            ? `${a.name} deleted. ${n} transactions moved to "No account (to sort)"`
+            : `${a.name} deleted with its ${n} transactions`,
+      );
+      await this.router.navigate(['/accounts']);
+    } catch (e) {
+      this.deleteError.set(e instanceof Error ? e.message : 'Could not delete the account');
+    } finally {
+      this.deleteBusy.set(false);
+    }
   }
 
   protected async merge(a: Account): Promise<void> {

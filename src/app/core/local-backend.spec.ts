@@ -203,4 +203,39 @@ describe('LocalBackend', () => {
       ).rejects.toThrow(/close_period/);
     });
   });
+
+  describe('deleteAccount', () => {
+    async function setup() {
+      const [b] = await db.insert('businesses', [{ owner_id: 'u1', legal_name: 'TRTS LLC' }]);
+      const [a] = await db.insert('accounts', [{ business_id: b.id, name: 'Old card', type: 'credit_card' }]);
+      await db.insert('transactions', [
+        { business_id: b.id, account_id: a.id, txn_date: '2026-03-10', amount: -5 },
+        { business_id: b.id, account_id: a.id, txn_date: '2026-03-11', amount: -6 },
+      ]);
+      return { b, a };
+    }
+
+    it('keep moves the transactions to the catch-all account', async () => {
+      const { a } = await setup();
+      expect((await db.deleteAccount(a.id, 'keep')).transactions).toBe(2);
+      const accts = await db.select('accounts');
+      expect(accts.find((x) => x.id === a.id)).toBeUndefined();
+      const bucket = accts.find((x) => x.name === 'No account (to sort)')!;
+      expect((await db.select('transactions')).every((t) => t.account_id === bucket.id)).toBe(true);
+    });
+
+    it('delete erases the transactions with the account', async () => {
+      const { a } = await setup();
+      await db.deleteAccount(a.id, 'delete');
+      expect(await db.select('transactions')).toHaveLength(0);
+      expect((await db.select('accounts')).find((x) => x.id === a.id)).toBeUndefined();
+    });
+
+    it('is refused when a transaction is reconciled', async () => {
+      const { a } = await setup();
+      const [t] = await db.select('transactions');
+      await db.update('transactions', t.id, { status: 'reconciled' });
+      await expect(db.deleteAccount(a.id, 'delete')).rejects.toThrow(/reconciled/);
+    });
+  });
 });

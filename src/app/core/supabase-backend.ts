@@ -274,6 +274,18 @@ export class SupabaseBackend implements Backend {
     return { moved: r.moved ?? 0, duplicates_removed: r.duplicates_removed ?? 0 };
   }
 
+  async deleteAccount(
+    accountId: string,
+    transactions: 'keep' | 'delete',
+  ): Promise<{ transactions: number }> {
+    const { data, error } = await this.db.rpc('delete_account', {
+      p_account: accountId,
+      p_transactions: transactions,
+    });
+    if (error) throw asError(error);
+    return { transactions: (data as { transactions?: number } | null)?.transactions ?? 0 };
+  }
+
   async resetBusinessData(businessId: string, confirmation: string): Promise<void> {
     // Note the stored file paths first: the database call removes the file rows.
     const { data: rows, error: listError } = await this.db
