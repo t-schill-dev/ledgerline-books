@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
 import { longDate, money } from '../../core/format';
 import { Account } from '../../core/models';
@@ -50,6 +50,7 @@ const WEEK = 7 * 86_400_000;
 export class GuidedImport implements OnInit {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
+  private readonly router = inject(Router);
   protected readonly money = money;
   protected readonly longDate = longDate;
   protected readonly typeLabel = accountTypeLabel;
@@ -383,5 +384,6 @@ export class GuidedImport implements OnInit {
   protected finish(): void {
     this.save({ finished: true });
     this.toast.show('Import finished. You can come back to any step.');
+    void this.router.navigateByUrl('/accounts');
   }
 }
