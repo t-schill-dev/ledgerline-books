@@ -83,6 +83,28 @@ import { Toast } from './toast.service';
         </div>
       }
       <fieldset class="plain" [disabled]="locked()">
+        @if (t.owner_paid) {
+          <div class="field">
+            <span class="lbl-sm">Reimbursement</span>
+            @if (repayment(); as r) {
+              <span
+                >Paid back by the {{ money(-r.amount) }} transfer on
+                {{ longDate(r.txn_date) }}.</span
+              >
+            } @else if (t.reimbursed_by) {
+              <span>Reimbursed. The transfer it was linked to has been removed.</span>
+            } @else {
+              <span>Not reimbursed yet.</span>
+            }
+            @if (t.reimbursed_by) {
+              <div>
+                <button class="btn sm" type="button" (click)="unreimburse(t.id)">
+                  Mark as not reimbursed
+                </button>
+              </div>
+            }
+          </div>
+        }
         @if (splitting()) {
           <app-splits-editor [txn]="t" (closed)="splitting.set(false)" />
         } @else if (t.is_split) {
@@ -289,6 +311,10 @@ export class TxnDrawer {
     this.store.transactions().find((t) => t.id === this.txnId()),
   );
   protected readonly reconciled = computed(() => this.txn()?.status === 'reconciled');
+  protected readonly repayment = computed(() => {
+    const id = this.txn()?.reimbursed_by;
+    return id ? this.store.ledger().find((t) => t.id === id) : undefined;
+  });
   protected readonly locked = computed(() => {
     const t = this.txn();
     return !!t && this.store.isLocked(t);
@@ -301,6 +327,11 @@ export class TxnDrawer {
   protected readonly category = computed(() =>
     this.store.categoryById().get(this.currentCategory() ?? ''),
   );
+  protected async unreimburse(id: string): Promise<void> {
+    await this.store.unlinkReimbursement(id);
+    this.toast.show('Marked as not reimbursed');
+  }
+
   protected async makeAsset(t: Transaction): Promise<void> {
     try {
       await this.store.addFixedAsset(

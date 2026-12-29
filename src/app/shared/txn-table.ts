@@ -18,7 +18,11 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
   selector: 'app-txn-table',
   imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:click)': 'menuFor.set(null)' },
+  host: {
+    '(document:click)': 'menuFor.set(null)',
+    '(window:scroll)': 'menuFor.set(null)',
+    '(window:resize)': 'menuFor.set(null)',
+  },
   template: `@if (rows().length) {
       <div class="tbl-wrap">
         <table>
@@ -147,14 +151,20 @@ type SortKey = 'date' | 'payee' | 'category' | 'account' | 'amount';
                       aria-haspopup="menu"
                       [attr.aria-expanded]="menuFor() === t.id"
                       [attr.aria-label]="'More actions for ' + (t.payee_name || t.description_raw)"
-                      (click)="$event.stopPropagation(); toggle(t.id)"
+                      (click)="$event.stopPropagation(); toggle(t.id, $event)"
                       (keydown.enter)="$event.stopPropagation()"
                       (keydown.escape)="menuFor.set(null)"
                     >
                       …
                     </button>
                     @if (menuFor() === t.id) {
-                      <div class="row-menu" role="menu">
+                      <div
+                        class="row-menu"
+                        role="menu"
+                        [style.top.px]="menuPos().top"
+                        [style.bottom.px]="menuPos().bottom"
+                        [style.right.px]="menuPos().right"
+                      >
                         @if (excludedView()) {
                           <button
                             class="btn ghost sm"
@@ -355,7 +365,26 @@ export class TxnTable {
     } else if (this.sortDir() === 'asc') this.sortDir.set('desc');
     else this.sortDir.set(null);
   }
-  protected toggle(id: string): void {
+  /**
+   * The menu is placed against the window, so the table's scroll box cannot cut it off. Near the
+   * bottom of the screen it opens upwards.
+   */
+  protected readonly menuPos = signal<{ top: number | null; bottom: number | null; right: number }>(
+    {
+      top: 0,
+      bottom: null,
+      right: 0,
+    },
+  );
+
+  protected toggle(id: string, e: Event): void {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const up = window.innerHeight - r.bottom < 280 && r.top > window.innerHeight - r.bottom;
+    this.menuPos.set({
+      top: up ? null : r.bottom,
+      bottom: up ? window.innerHeight - r.top : null,
+      right: document.documentElement.clientWidth - r.right,
+    });
     this.menuFor.update((m) => (m === id ? null : id));
   }
   protected readonly money = money;

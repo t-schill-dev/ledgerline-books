@@ -1214,10 +1214,8 @@ fieldset.plain {
   text-align: right;
 }
 .row-menu {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 5;
+  position: fixed;
+  z-index: 30;
   display: grid;
   min-width: 140px;
   padding: 4px;
