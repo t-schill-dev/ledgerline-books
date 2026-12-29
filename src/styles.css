@@ -1305,3 +1305,35 @@ th[aria-sort] .sort-btn span {
   width: 16px;
   height: 16px;
 }
+
+/* Guided import: link planned accounts to bank accounts. Stacks into cards on phones. */
+.link-tbl select {
+  max-width: 100%;
+}
+@media (max-width: 760px) {
+  .link-tbl thead {
+    position: absolute;
+    left: -9999px;
+  }
+  .link-tbl,
+  .link-tbl tbody,
+  .link-tbl tr,
+  .link-tbl td {
+    display: block;
+    width: 100%;
+  }
+  .link-tbl tr {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 4px;
+    margin-bottom: 10px;
+  }
+  .link-tbl td {
+    border-bottom: 0;
+  }
+  .link-tbl td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--muted);
+    font-size: 12px;
+  }
+}

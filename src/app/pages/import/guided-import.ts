@@ -122,6 +122,21 @@ export class GuidedImport implements OnInit {
     );
   });
 
+  /** One table row per planned account: suggested bank account (same last 4) or none. */
+  protected readonly linkRows = computed(() => {
+    const suggested = new Map(this.links().map((l) => [l.manualId, l.feedId]));
+    const ids = [...suggested.keys(), ...this.unlinkedFeedPlanned().map((a) => a.id)];
+    return ids.map((id) => {
+      const a = this.accounts().find((x) => x.id === id);
+      return {
+        id,
+        name: a?.name ?? this.accountName(id),
+        last4: a?.mask_last4 ?? '',
+        suggested: suggested.get(id) ?? '',
+      };
+    });
+  });
+
   /** Where each account's rows came from, so the owner can check them against statements. */
   protected readonly perAccount = computed(() =>
     this.accounts().map((a) => {
