@@ -210,37 +210,51 @@
             Linking keeps your name and opening balance, and moves anything already in the old
             account into the bank account. Duplicates the bank already sent are dropped.
           </p>
-          @for (l of links(); track l.manualId) {
-            <div class="row" style="flex-wrap: wrap">
-              <span>{{ accountName(l.manualId) }} → {{ accountName(l.feedId) }} (same last 4)</span>
-              <button class="btn sm primary" type="button" [disabled]="busy()" (click)="link(l.manualId, l.feedId)">
-                Link
-              </button>
-            </div>
-          }
-          @for (a of unlinkedFeedPlanned(); track a.id) {
-            <div class="row" style="flex-wrap: wrap">
-              <span>{{ a.name }}: no bank account with the same last 4. Pick one:</span>
-              <select
-                [attr.aria-label]="'Bank account for ' + a.name"
-                [ngModel]="linkPick()[a.id] ?? ''"
-                (ngModelChange)="setLinkPick(a.id, $event)"
-              >
-                <option value="">Choose…</option>
-                @for (f of feedAccounts(); track f.id) {
-                  <option [value]="f.id">{{ accountName(f.id) }}</option>
+          <div class="tbl-wrap">
+            <table class="link-tbl">
+              <thead>
+                <tr>
+                  <th scope="col">Account you listed</th>
+                  <th scope="col">Last 4</th>
+                  <th scope="col">Bank account</th>
+                  <th scope="col"><span class="sr-only">Action</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of linkRows(); track r.id) {
+                  <tr>
+                    <td data-label="Account">{{ r.name }}</td>
+                    <td data-label="Last 4">{{ r.last4 || '—' }}</td>
+                    <td data-label="Bank account">
+                      <select
+                        [attr.aria-label]="'Bank account for ' + r.name"
+                        [ngModel]="linkPick()[r.id] ?? r.suggested"
+                        (ngModelChange)="setLinkPick(r.id, $event)"
+                      >
+                        <option value="">Choose…</option>
+                        @for (f of feedAccounts(); track f.id) {
+                          <option [value]="f.id">{{ accountName(f.id) }}</option>
+                        }
+                      </select>
+                      @if (!r.suggested) {
+                        <span class="sub">No bank account with the same last 4.</span>
+                      }
+                    </td>
+                    <td>
+                      <button
+                        class="btn sm"
+                        type="button"
+                        [disabled]="busy() || !(linkPick()[r.id] ?? r.suggested)"
+                        (click)="link(r.id, linkPick()[r.id] ?? r.suggested)"
+                      >
+                        Link
+                      </button>
+                    </td>
+                  </tr>
                 }
-              </select>
-              <button
-                class="btn sm"
-                type="button"
-                [disabled]="busy() || !linkPick()[a.id]"
-                (click)="link(a.id, linkPick()[a.id])"
-              >
-                Link
-              </button>
-            </div>
-          }
+              </tbody>
+            </table>
+          </div>
         }
       }
       <div class="row" style="justify-content: flex-end">

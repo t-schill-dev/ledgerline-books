@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { BooksStore } from '../../core/books.store';
 import { longDate, money } from '../../core/format';
 import { Account } from '../../core/models';
@@ -50,6 +50,7 @@ const WEEK = 7 * 86_400_000;
 export class GuidedImport implements OnInit {
   protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
+  private readonly router = inject(Router);
   protected readonly money = money;
   protected readonly longDate = longDate;
   protected readonly typeLabel = accountTypeLabel;
@@ -120,6 +121,21 @@ export class GuidedImport implements OnInit {
     return this.manualAccounts().filter(
       (a) => this.state().fill[a.id] === 'feed' && !suggested.has(a.id),
     );
+  });
+
+  /** One table row per planned account: suggested bank account (same last 4) or none. */
+  protected readonly linkRows = computed(() => {
+    const suggested = new Map(this.links().map((l) => [l.manualId, l.feedId]));
+    const ids = [...suggested.keys(), ...this.unlinkedFeedPlanned().map((a) => a.id)];
+    return ids.map((id) => {
+      const a = this.accounts().find((x) => x.id === id);
+      return {
+        id,
+        name: a?.name ?? this.accountName(id),
+        last4: a?.mask_last4 ?? '',
+        suggested: suggested.get(id) ?? '',
+      };
+    });
   });
 
   /** Where each account's rows came from, so the owner can check them against statements. */
@@ -368,5 +384,6 @@ export class GuidedImport implements OnInit {
   protected finish(): void {
     this.save({ finished: true });
     this.toast.show('Import finished. You can come back to any step.');
+    void this.router.navigateByUrl('/accounts');
   }
 }
