@@ -4,7 +4,7 @@ import { AiClient, chunk } from './ai';
 import { Enrollment } from './plaid-connect';
 import { AuthUser, BACKEND, MfaState } from './backend';
 import { pickBusiness, roleIn } from './roles';
-import { suggest } from './categorize';
+import { normalize, suggest } from './categorize';
 import { cents } from './format';
 import { SplitLine } from './splits';
 import { isGuest } from './guest';
@@ -488,27 +488,51 @@ export class BooksStore {
     return this.updateTransaction(id, { excluded_at: new Date().toISOString() });
   }
 
-  /** Marks or unmarks a transaction, and every other one with the same account and amount, as a regular charge or deposit. */
-  async setRecurring(id: string, isRecurring: boolean): Promise<Transaction> {
+  /**
+   * Marks or unmarks a transaction, and every other likely one (same account, same amount, same
+   * merchant when it is known), as a regular charge or deposit. Returns every row it changed.
+   */
+  async setRecurring(
+    id: string,
+    isRecurring: boolean,
+    opts: { acceptSeries?: boolean } = {},
+  ): Promise<Transaction[]> {
     const t = await this.updateTransaction(id, { is_recurring: isRecurring });
-    // The rest of the series (same account, same amount) follows. A closed month can't change,
-    // so those rows are left as they are.
+    const key = normalize(t.payee_name) || normalize(t.description_raw);
+    // The rest of the series follows. A closed month can't change, so those rows are left as they are.
     const series = this.transactions().filter(
       (x) =>
         x.id !== id &&
         !x.deleted_at &&
         x.account_id === t.account_id &&
         x.amount === t.amount &&
-        !!x.is_recurring !== isRecurring,
+        (!key || (normalize(x.payee_name) || normalize(x.description_raw)) === key),
     );
+    const done: Transaction[] = [t];
     for (const x of series) {
       try {
-        await this.updateTransaction(x.id, { is_recurring: isRecurring });
+        let cur = x;
+        if (!!x.is_recurring !== isRecurring) {
+          cur = await this.updateTransaction(x.id, { is_recurring: isRecurring });
+        }
+        done.push(cur);
       } catch {
         // closed or reconciled: skip
       }
     }
-    return t;
+    // Accept the ones still waiting in Review that already have a category or a suggestion.
+    if (isRecurring && opts.acceptSeries) {
+      for (const x of done) {
+        if (x.review_status !== 'needs_review') continue;
+        if (!x.category_id && !x.suggested_category_id) continue;
+        try {
+          await this.accept(x);
+        } catch {
+          // closed or reconciled: leave it in Review
+        }
+      }
+    }
+    return done;
   }
 
   /** Marks charges as paid personally (owed back until reimbursed), or clears that. */
