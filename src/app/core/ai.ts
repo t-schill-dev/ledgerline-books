@@ -112,12 +112,17 @@ export class AiClient {
     });
   }
 
-  bankLinkToken(businessId: string, connectionId?: string): Promise<{ link_token: string }> {
+  bankLinkToken(
+    businessId: string,
+    connectionId?: string,
+    historyDays?: number,
+  ): Promise<{ link_token: string }> {
     return this.call('/v1/bank/link-token', {
       method: 'POST',
       body: JSON.stringify({
         business_id: businessId,
         ...(connectionId ? { connection_id: connectionId } : {}),
+        ...(historyDays ? { history_days: historyDays } : {}),
       }),
     });
   }
@@ -125,6 +130,7 @@ export class AiClient {
   bankEnroll(
     businessId: string,
     e: Enrollment,
+    historyDays?: number,
   ): Promise<{ connection_id: string; accounts: number; sync: SyncReply }> {
     return this.call('/v1/bank/enroll', {
       method: 'POST',
@@ -132,6 +138,7 @@ export class AiClient {
         business_id: businessId,
         public_token: e.publicToken,
         institution_name: e.institution,
+        ...(historyDays ? { history_days: historyDays } : {}),
       }),
     });
   }

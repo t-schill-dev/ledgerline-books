@@ -170,6 +170,13 @@
         >. You can pick a different account for any row below, or for all rows at once. Rows with no
         matching rule or past transaction go to Review so you can pick a category.
       </p>
+      @if (showGuidedHint()) {
+        <p class="sub" role="note" style="margin: 0 0 8px">
+          Loading your first data? Use <a routerLink="/import" (click)="closed.emit()">Import your
+          data</a>. It shows the order that avoids duplicates: accounts, then bank connections, then
+          files.
+        </p>
+      }
       <div class="field" style="max-width: 360px">
         <label for="impAllAcct">Account for every row</label>
         <select id="impAllAcct" [ngModel]="''" (ngModelChange)="setAllAccounts($event)">
@@ -187,6 +194,11 @@
         @if (dupes()) {
           <span class="pill neutral">{{ dupes() }} already in your books, skipped</span>
         }
+        @if (coveredCount()) {
+          <span class="pill neutral"
+            >{{ coveredCount() }} already in your bank feed, left out (tick a row to include it)</span
+          >
+        }
         @if (toCheck()) {
           <span class="pill bad"
             >{{ toCheck() }} possible {{ toCheck() === 1 ? 'duplicate' : 'duplicates' }} to
@@ -202,6 +214,22 @@
           >
         }
         <span class="pill info">{{ matched() }} matched by rules or past transactions</span>
+      </div>
+      <div class="row" style="margin: 6px 0; flex-wrap: wrap">
+        <span class="sub" role="status"
+          >{{ signs().out }} money out · {{ signs().in }} money in. Does that look right?</span
+        >
+        @if (signs().looksUpsideDown) {
+          <span class="pill bad"
+            >This is a card file with more money in than out. It may be upside down.</span
+          >
+        }
+        <button class="btn sm" type="button" (click)="flipSigned('in')" [disabled]="!signs().in">
+          Flip the money-in rows
+        </button>
+        <button class="btn sm" type="button" (click)="flipSigned('out')" [disabled]="!signs().out">
+          Flip the money-out rows
+        </button>
       </div>
       <div class="tbl-wrap" style="max-height: 46vh; overflow: auto">
         <table class="imp-tbl">
@@ -232,6 +260,11 @@
                   {{ r.payee }}<small>{{ r.description }}</small>
                   @if (r.duplicate) {
                     <span class="src-tag">Already imported</span>
+                  }
+                  @if (r.covered) {
+                    <span class="src-tag" role="status"
+                      >Already in your bank feed for this account (left out)</span
+                    >
                   }
                   @if (r.possible && !r.duplicate) {
                     <span class="src-tag" role="status">
@@ -293,7 +326,17 @@
                           : 'No match: goes to Review'
                   }}</span>
                 </td>
-                <td class="amt num" [class.pos]="r.amount! > 0">{{ money(r.amount!, true) }}</td>
+                <td class="amt num" [class.pos]="r.amount! > 0">
+                  {{ money(r.amount!, true) }}
+                  <button
+                    class="btn sm"
+                    type="button"
+                    (click)="flipRow(r.line)"
+                    [attr.aria-label]="'Flip the sign of ' + r.payee"
+                  >
+                    Flip
+                  </button>
+                </td>
               </tr>
             }
           </tbody>

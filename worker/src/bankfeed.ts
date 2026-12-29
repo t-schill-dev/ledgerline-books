@@ -10,6 +10,8 @@ const PAGE = 500;
 const MAX_PAGES = 40;
 const PUBLIC_TOKEN = /^public-[\w-]{8,200}$/;
 const ITEM_ID = /^[\w-]{8,100}$/;
+/** The history lengths the owner may pick when connecting a new bank. */
+const HISTORY_CHOICES = [90, 365, 730];
 const OVERLAP_DAYS = 10; // pending items can post on a later date
 const MIN_SYNC_GAP_MS = 60_000;
 
@@ -51,7 +53,14 @@ export function assertBankFeedOn(env: Env): void {
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Reads one connection's new posted transactions into the review queue. Never touches existing rows. */
-export async function syncConnection(env: Env, svc: Db, deps: BankDeps, conn: ConnRow): Promise<SyncSummary> {
+export async function syncConnection(
+  env: Env,
+  svc: Db,
+  deps: BankDeps,
+  conn: ConnRow,
+  /** Days of history for a first sync; the owner's choice when connecting. Later syncs go from the last one. */
+  firstSyncDays?: number,
+): Promise<SyncSummary> {
   const now = deps.now();
   const out: SyncSummary = {
     connection_id: conn.id,
@@ -79,7 +88,7 @@ export async function syncConnection(env: Env, svc: Db, deps: BankDeps, conn: Co
     const closedThrough = biz?.books_closed_through ?? null;
     const start = conn.last_synced_at
       ? day(new Date(new Date(conn.last_synced_at).getTime() - OVERLAP_DAYS * 86_400_000))
-      : day(new Date(now.getTime() - intSetting(env.BANK_FIRST_SYNC_DAYS, 90) * 86_400_000));
+      : day(new Date(now.getTime() - (firstSyncDays ?? intSetting(env.BANK_FIRST_SYNC_DAYS, 90)) * 86_400_000));
     const end = day(now);
 
     const byPlaidId = new Map(accounts.filter((a) => a.provider_account_id).map((a) => [a.provider_account_id!, a]));
@@ -203,12 +212,17 @@ export async function linkToken(
     if (!secret) throw new HttpError(409, 'no_token', 'This bank needs to be connected again from scratch.');
     accessToken = await decryptSecret(env.BANK_TOKEN_KEY, secret.token_enc, conn.id);
   }
+  // The owner picks how far back a NEW bank reads (it cannot be extended later). Otherwise the setting decides.
+  const asked = Number(body['history_days']);
+  const historyDays = HISTORY_CHOICES.includes(asked) ? asked : intSetting(env.BANK_FIRST_SYNC_DAYS, 90);
+  const redirectUri = (env.PLAID_REDIRECT_URI ?? '').trim();
   try {
     const link_token = await deps.plaid.linkToken({
       userId: caller.userId,
       webhook: webhookUrl,
       accessToken,
-      historyDays: intSetting(env.BANK_FIRST_SYNC_DAYS, 90),
+      historyDays,
+      ...(redirectUri.startsWith('https://') ? { redirectUri } : {}),
     });
     return { link_token };
   } catch (e) {
@@ -303,7 +317,8 @@ export async function enroll(
     })),
     'bank_connection_id,provider_account_id',
   );
-  const sync = await syncConnection(env, svc, deps, conn);
+  const asked = Number(body['history_days']);
+  const sync = await syncConnection(env, svc, deps, conn, HISTORY_CHOICES.includes(asked) ? asked : undefined);
   return { connection_id: conn.id, accounts: plaidAccounts.length, sync };
 }
 

@@ -78,6 +78,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/accounts/reconcile').then((m) => m.Reconcile),
       },
       {
+        path: 'import',
+        loadComponent: () => import('./pages/import/guided-import').then((m) => m.GuidedImport),
+      },
+      {
         path: 'files',
         loadComponent: () => import('./pages/files/files').then((m) => m.Files),
       },

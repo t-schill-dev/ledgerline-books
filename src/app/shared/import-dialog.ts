@@ -25,6 +25,9 @@ import {
   SAMPLE_CSV,
 } from '../core/csv-import';
 import { payeeFromDescription } from '../core/categorize';
+import { coveredByFeed, feedCoverage, FeedCoverage, signSummary } from '../core/guided-import';
+import { readGuided } from '../core/guided-import-state';
+import { RouterLink } from '@angular/router';
 import { money, shortDate, today } from '../core/format';
 import { slug } from '../core/filing';
 import { CategorySelect } from './category-select';
@@ -41,6 +44,8 @@ interface PreviewRow extends ImportRow {
   how: 'rule' | 'past_match' | 'you' | null;
   include: boolean;
   duplicate: boolean;
+  /** The bank feed already has this account's data from this date on, so the row would be a copy. */
+  covered: boolean;
   /** Same account and exact amount as an earlier transaction that is not a regular charge. */
   possible: PossibleDuplicate | null;
   /** What the owner chose for a possible duplicate; null = not decided yet (imported, sent to Review). */
@@ -55,7 +60,7 @@ interface PreviewRow extends ImportRow {
  */
 @Component({
   selector: 'app-import-dialog',
-  imports: [FormsModule, Modal, CategorySelect],
+  imports: [FormsModule, Modal, CategorySelect, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './import-dialog.html',
 })
@@ -73,6 +78,7 @@ export class ImportDialog implements OnInit {
   private rawText = '';
   private existingKeys = new Set<string>();
   private knownTxns: KnownTxn[] = [];
+  private coverage: FeedCoverage = new Map();
   protected readonly csv = signal<ParsedCsv | null>(null);
   protected readonly map = signal<ColumnMap | null>(null);
   protected readonly preview = signal<PreviewRow[]>([]);
@@ -101,6 +107,19 @@ export class ImportDialog implements OnInit {
   protected readonly rejected = computed(
     () => this.good().filter((r) => r.decision === 'reject').length,
   );
+  protected readonly coveredCount = computed(
+    () => this.good().filter((r) => r.covered && !r.duplicate && !r.include).length,
+  );
+  /** How many rows are money out and money in, and whether a card file looks upside down. */
+  protected readonly signs = computed(() => {
+    const acct = this.store.accounts().find((a) => a.id === this.account());
+    return signSummary(this.good(), acct?.type === 'credit_card');
+  });
+  /** True until the owner has finished "Import your data" once. */
+  protected readonly showGuidedHint = computed(() => {
+    const id = this.store.business()?.id;
+    return !readGuided(id).finished;
+  });
   protected readonly accountList = computed(() => this.store.accounts().filter((a) => a.is_active));
   protected readonly PENDING_NO_ACCOUNT = PENDING_NO_ACCOUNT;
   /** True when the catch-all account is not made yet, so the row menus offer it as a stand-in. */
@@ -396,37 +415,67 @@ export class ImportDialog implements OnInit {
     const named = (r: ImportRow) => (m.account != null ? matchAccount(r.accountText, accts) : acct);
     const noAccount =
       this.store.accounts().find((a) => a.name === NO_ACCOUNT_NAME)?.id ?? PENDING_NO_ACCOUNT;
-    this.preview.set(
+    this.coverage = feedCoverage(accts, this.store.transactions());
+    this.preview.set(rows.map((r) => this.makeRow(r, named(r) ?? noAccount)));
+    this.error.set('');
+    this.step.set(3);
+  }
+
+  /** Builds one preview row for an account: its category suggestion, duplicate checks and feed coverage. */
+  private makeRow(r: ImportRow, acct: string): PreviewRow {
+    const payee = r.description ? payeeFromDescription(r.description) : '';
+    const s = r.error
+      ? null
+      : suggest(
+          { account_id: acct, amount: r.amount!, description_raw: r.description, payee_name: payee },
+          this.store.rules(),
+          this.store.ledger(),
+        );
+    const duplicate = this.existingKeys.has(`${acct}|${r.externalId}`);
+    const covered = !r.error && !duplicate && coveredByFeed(this.coverage, acct, r.date);
+    return {
+      ...r,
+      accountId: acct,
+      payee,
+      categoryId: s?.category_id ?? null,
+      how: s?.source ?? null,
+      include: !duplicate && !covered,
+      duplicate,
+      covered,
+      ...this.flag(r, acct, duplicate),
+    };
+  }
+
+  /** Turns one row upside down (money in becomes money out and the other way round). */
+  protected flipRow(line: number): void {
+    this.flipWhere((r) => r.line === line);
+  }
+
+  /** Flips every row of one sign, for example the few income rows in a file of expenses. */
+  protected flipSigned(sign: 'in' | 'out'): void {
+    this.flipWhere((r) => (sign === 'in' ? r.amount! > 0 : r.amount! < 0));
+  }
+
+  private flipWhere(test: (r: PreviewRow) => boolean): void {
+    this.preview.update((rows) =>
       rows.map((r) => {
-        const acct = named(r) ?? noAccount;
-        const payee = r.description ? payeeFromDescription(r.description) : '';
-        const s = r.error
-          ? null
-          : suggest(
-              {
-                account_id: acct,
-                amount: r.amount!,
-                description_raw: r.description,
-                payee_name: payee,
-              },
-              this.store.rules(),
-              history,
-            );
-        const duplicate = this.existingKeys.has(`${acct}|${r.externalId}`);
-        return {
+        if (r.error || r.amount == null || !test(r)) return r;
+        const amount = -r.amount;
+        const n = r.externalId.split('|').at(-1) ?? '1';
+        const next: ImportRow = {
           ...r,
-          accountId: acct,
-          payee,
-          categoryId: s?.category_id ?? null,
-          how: s?.source ?? null,
-          include: !duplicate,
-          duplicate,
-          ...this.flag(r, acct, duplicate),
+          amount,
+          externalId: `csv:${r.date}|${amount}|${r.description.toLowerCase()}|${n}`,
+        };
+        const row = this.makeRow(next, r.accountId);
+        // Keep what the owner already chose for the category, and whether the row is included.
+        return {
+          ...row,
+          ...(r.how === 'you' ? { categoryId: r.categoryId, how: r.how } : {}),
+          include: row.duplicate ? false : r.include,
         };
       }),
     );
-    this.error.set('');
-    this.step.set(3);
   }
 
   protected setCategory(line: number, id: string | null): void {
@@ -440,31 +489,28 @@ export class ImportDialog implements OnInit {
     this.preview.update((rows) =>
       rows.map((r) => {
         if (r.line !== line) return r;
-        const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
-        return {
-          ...r,
-          accountId,
-          duplicate,
-          include: !duplicate,
-          ...this.flag(r, accountId, duplicate),
-        };
+        return { ...r, ...this.moved(r, accountId) };
       }),
     );
+  }
+
+  /** What changes about a row when it moves to another account. */
+  private moved(r: PreviewRow, accountId: string): Partial<PreviewRow> {
+    const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
+    const covered = !r.error && !duplicate && coveredByFeed(this.coverage, accountId, r.date);
+    return {
+      accountId,
+      duplicate,
+      covered,
+      include: !duplicate && !covered,
+      ...this.flag(r, accountId, duplicate),
+    };
   }
 
   protected setAllAccounts(accountId: string): void {
     if (!accountId) return;
     this.preview.update((rows) =>
-      rows.map((r) => {
-        const duplicate = this.existingKeys.has(`${accountId}|${r.externalId}`);
-        return {
-          ...r,
-          accountId,
-          duplicate,
-          include: !duplicate,
-          ...this.flag(r, accountId, duplicate),
-        };
-      }),
+      rows.map((r) => ({ ...r, ...this.moved(r, accountId) })),
     );
   }
 

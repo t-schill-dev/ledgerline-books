@@ -1,0 +1,398 @@
+<app-page-head
+  title="Import your data"
+  sub="Six steps, in the order that keeps duplicates out. A step opens when the ones before it are done."
+>
+  <a class="btn" routerLink="/accounts">Back to Accounts</a>
+</app-page-head>
+
+@if (error()) {
+  <div class="err" role="alert">{{ error() }}</div>
+}
+
+<ol class="panel" style="list-style: none; margin: 0 0 12px; padding: 12px; display: grid; gap: 6px">
+  @for (s of steps(); track s.step) {
+    <li>
+      <button
+        type="button"
+        class="btn"
+        style="width: 100%; justify-content: flex-start; gap: 10px"
+        [class.primary]="open() === s.step"
+        [disabled]="!!s.lockedReason"
+        [attr.aria-expanded]="open() === s.step"
+        (click)="go(s.step)"
+      >
+        <b>{{ s.step }}</b>
+        <span>{{ s.title }}</span>
+        @if (s.done) {
+          <span class="pill ok">Done</span>
+        } @else if (s.lockedReason) {
+          <span class="pill neutral">Locked</span>
+        }
+      </button>
+      @if (s.lockedReason) {
+        <p class="sub" style="margin: 2px 0 0 36px; font-size: 12px">{{ s.lockedReason }}</p>
+      }
+    </li>
+  }
+</ol>
+
+@switch (open()) {
+  @case (1) {
+    <div class="panel" style="display: grid; gap: 10px">
+      <h2>1. Safety</h2>
+      <p class="sub">
+        A backup lets you go back if anything goes wrong. Test data (such as a Plaid sandbox bank)
+        must be gone before real data goes in.
+      </p>
+      <p>
+        @if (lastExport(); as d) {
+          Last backup downloaded: <b>{{ longDate(d.slice(0, 10)) }}</b>
+          @if (backupDone()) {
+            <span class="pill ok">Recent</span>
+          } @else {
+            <span class="pill bad">Older than 7 days</span>
+          }
+        } @else {
+          <span class="pill bad">No backup downloaded in this browser yet</span>
+        }
+      </p>
+      <div class="row">
+        <a class="btn primary" routerLink="/settings">Open Settings to download a backup</a>
+        <button class="btn" type="button" (click)="refreshBackup()">I downloaded it, check again</button>
+      </div>
+      @if (testDataLeft()) {
+        <div class="err" role="alert">
+          This looks like test data (a sandbox bank or its accounts). In Settings, use Reset data to
+          start clean.
+          <button class="btn sm" type="button" (click)="ignoreTestData()">
+            It is real data, continue
+          </button>
+        </div>
+      }
+      <div class="row" style="justify-content: flex-end">
+        <button
+          class="btn primary"
+          type="button"
+          [disabled]="!!steps()[1].lockedReason"
+          (click)="go(2)"
+        >
+          Next: Accounts
+        </button>
+      </div>
+    </div>
+  }
+  @case (2) {
+    <div class="panel" style="display: grid; gap: 10px">
+      <h2>2. Accounts</h2>
+      <p class="sub">
+        List every account once, with its last 4 digits. The digits are how files and bank
+        connections are matched to the right account. Say how each one will be filled.
+      </p>
+      @if (accounts().length) {
+        <div class="tbl-wrap">
+          <table class="imp-tbl">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Last 4</th>
+                <th>Opening balance</th>
+                <th>Filled by</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (a of accounts(); track a.id) {
+                <tr>
+                  <td class="desc">
+                    {{ a.name }}<small>{{ typeLabel(a.type) }} · {{ a.institution_name }}</small>
+                  </td>
+                  <td class="num">
+                    {{ a.mask_last4 ? '••' + a.mask_last4 : '' }}
+                    @if (!a.mask_last4 && a.type !== 'cash') {
+                      <span class="pill bad">Needed</span>
+                    }
+                  </td>
+                  <td class="num">{{ money(a.opening_balance) }}</td>
+                  <td>
+                    @if (a.bank_connection_id) {
+                      Bank feed
+                    } @else {
+                      <select
+                        [attr.aria-label]="'How ' + a.name + ' is filled'"
+                        [ngModel]="fillOf(a)"
+                        (ngModelChange)="setFill(a, $event)"
+                      >
+                        <option value="csv">CSV file</option>
+                        <option value="feed">Bank feed (Plaid)</option>
+                      </select>
+                    }
+                  </td>
+                  <td>
+                    <button class="btn sm" type="button" (click)="editing.set(a)">Edit</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="sub">No accounts yet. Add your first one.</p>
+      }
+      <div class="row">
+        <button class="btn" type="button" (click)="adding.set(true)">Add account</button>
+      </div>
+      @if (missingLast4().length) {
+        <p class="sub" role="status">
+          Add the last 4 digits to: {{ missingLast4().length }}
+          {{ missingLast4().length === 1 ? 'account' : 'accounts' }}. Without them a file or a bank
+          cannot be matched safely.
+        </p>
+      }
+      <div class="row" style="justify-content: flex-end">
+        <button
+          class="btn primary"
+          type="button"
+          [disabled]="!accounts().length || !!missingLast4().length"
+          (click)="confirmAccounts()"
+        >
+          These are all my accounts
+        </button>
+      </div>
+    </div>
+  }
+  @case (3) {
+    <div class="panel" style="display: grid; gap: 10px">
+      <h2>3. Connect banks</h2>
+      @if (state().feedPlanned === 0) {
+        <p class="sub">
+          You said no account comes from a bank feed, so there is nothing to connect. Go on to the
+          files.
+        </p>
+      } @else {
+        <p class="sub">
+          Connect the banks first. The bank's own data is the source of truth, and files are
+          checked against it so nothing is counted twice. You planned {{ state().feedPlanned }} bank
+          {{ state().feedPlanned === 1 ? 'account' : 'accounts' }}; {{ feedAccounts().length }}
+          connected so far.
+        </p>
+        <div class="field" style="max-width: 320px">
+          <label for="hist">How far back should the bank read?</label>
+          <select id="hist" [ngModel]="historyDays()" (ngModelChange)="historyDays.set(+$event)">
+            @for (h of historyChoices; track h.days) {
+              <option [ngValue]="h.days">{{ h.label }}</option>
+            }
+          </select>
+          <small class="sub"
+            >This cannot be made longer for a bank later. Banks may send less than you ask
+            for.</small
+          >
+        </div>
+        <div class="row">
+          <button class="btn primary" type="button" [disabled]="busy()" (click)="connect()">
+            Connect a bank
+          </button>
+        </div>
+        @if (connections().length) {
+          <ul class="sub" style="margin: 0; padding-left: 18px">
+            @for (c of connections(); track c.id) {
+              <li>
+                {{ c.institution_name }}: {{ c.status === 'active' ? 'connected' : c.status }}
+                @if (c.last_error) {
+                  ({{ c.last_error }})
+                }
+              </li>
+            }
+          </ul>
+        }
+        @if (links().length || unlinkedFeedPlanned().length) {
+          <h3>Link each account you listed to its bank account</h3>
+          <p class="sub">
+            Linking keeps your name and opening balance, and moves anything already in the old
+            account into the bank account. Duplicates the bank already sent are dropped.
+          </p>
+          @for (l of links(); track l.manualId) {
+            <div class="row" style="flex-wrap: wrap">
+              <span>{{ accountName(l.manualId) }} → {{ accountName(l.feedId) }} (same last 4)</span>
+              <button class="btn sm primary" type="button" [disabled]="busy()" (click)="link(l.manualId, l.feedId)">
+                Link
+              </button>
+            </div>
+          }
+          @for (a of unlinkedFeedPlanned(); track a.id) {
+            <div class="row" style="flex-wrap: wrap">
+              <span>{{ a.name }}: no bank account with the same last 4. Pick one:</span>
+              <select
+                [attr.aria-label]="'Bank account for ' + a.name"
+                [ngModel]="linkPick()[a.id] ?? ''"
+                (ngModelChange)="setLinkPick(a.id, $event)"
+              >
+                <option value="">Choose…</option>
+                @for (f of feedAccounts(); track f.id) {
+                  <option [value]="f.id">{{ accountName(f.id) }}</option>
+                }
+              </select>
+              <button
+                class="btn sm"
+                type="button"
+                [disabled]="busy() || !linkPick()[a.id]"
+                (click)="link(a.id, linkPick()[a.id])"
+              >
+                Link
+              </button>
+            </div>
+          }
+        }
+      }
+      <div class="row" style="justify-content: flex-end">
+        <button
+          class="btn primary"
+          type="button"
+         
+          (click)="finishBanks()"
+        >
+          Done with banks
+        </button>
+      </div>
+      @if (feedMissing() > 0) {
+        <p class="sub" role="status">
+          {{ feedMissing() }} planned bank {{ feedMissing() === 1 ? 'account is' : 'accounts are' }}
+          not connected yet. Files step stays locked until they are.
+        </p>
+      }
+    </div>
+  }
+  @case (4) {
+    <div class="panel" style="display: grid; gap: 10px">
+      <h2>4. Upload files</h2>
+      <p class="sub">
+        Add one CSV at a time. Each row is matched to an account by name or last 4 digits. Rows the
+        bank feed already covers are left out, and you see the money in and money out counts before
+        anything is saved.
+      </p>
+      <div class="row">
+        <button class="btn primary" type="button" (click)="importing.set(true)">Add a file</button>
+      </div>
+      <div class="tbl-wrap">
+        <table class="imp-tbl">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th class="amt">From files</th>
+              <th class="amt">From bank</th>
+              <th>First</th>
+              <th>Last</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of perAccount(); track r.a.id) {
+              <tr>
+                <td>{{ accountName(r.a.id) }}</td>
+                <td class="amt num">{{ r.fromFiles }}</td>
+                <td class="amt num">{{ r.fromBank }}</td>
+                <td>{{ r.first ? longDate(r.first) : '' }}</td>
+                <td>{{ r.last ? longDate(r.last) : '' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="sub">Check each account's first and last date against your statements.</p>
+      <div class="row" style="justify-content: flex-end">
+        <button class="btn primary" type="button" (click)="finishFiles()">Done with files</button>
+      </div>
+    </div>
+  }
+  @case (5) {
+    <div class="panel" style="display: grid; gap: 10px">
+      <h2>5. Check duplicates and transfers</h2>
+      <p class="sub">
+        Money moved between your own accounts shows up twice, once in each account. Marking both
+        as a transfer keeps income and expenses from being counted twice. Nothing is changed until
+        you press the button.
+      </p>
+      @if (pairs().length) {
+        <div class="tbl-wrap" style="max-height: 40vh; overflow: auto">
+          <table class="imp-tbl">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Money out of</th>
+                <th>Money into</th>
+                <th class="amt">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of pairs(); track p.outId) {
+                <tr>
+                  <td>
+                    <input
+                      type="checkbox"
+                      [checked]="pairOn(p.outId)"
+                      (change)="togglePair(p.outId, $any($event.target).checked)"
+                      aria-label="Mark this pair as a transfer"
+                    />
+                  </td>
+                  <td>{{ accountName(p.out.account_id) }} · {{ longDate(p.outDate) }}</td>
+                  <td>{{ accountName(p.inn.account_id) }} · {{ longDate(p.inDate) }}</td>
+                  <td class="amt num">{{ money(p.amount) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="row">
+          <button class="btn primary" type="button" [disabled]="busy() || !pairPick().size" (click)="markTransfers()">
+            Mark {{ pairPick().size }} selected as transfers
+          </button>
+        </div>
+      } @else {
+        <p class="sub" role="status">No likely transfers found (or they are already marked).</p>
+      }
+      <p class="sub">
+        Possible duplicates inside one account wait in Review with a "possible duplicate" note.
+        {{ waiting() }} {{ waiting() === 1 ? 'row is' : 'rows are' }} waiting there now.
+      </p>
+      <div class="row" style="justify-content: space-between">
+        <a class="btn" routerLink="/review">Open Review</a>
+        <button class="btn primary" type="button" (click)="finishCheck()">Done checking</button>
+      </div>
+    </div>
+  }
+  @case (6) {
+    <div class="panel" style="display: grid; gap: 10px">
+      <h2>6. Finish</h2>
+      <p class="sub">
+        Clear the Review queue, then match each account to a statement. Do this before you close
+        any month.
+      </p>
+      <ul style="margin: 0; padding-left: 18px">
+        <li>{{ waiting() }} {{ waiting() === 1 ? 'row' : 'rows' }} waiting in <a routerLink="/review">Review</a></li>
+        @for (a of accounts(); track a.id) {
+          <li>
+            {{ accountName(a.id) }}: <a [routerLink]="['/accounts', a.id, 'reconcile']">Reconcile to a statement</a>
+          </li>
+        }
+      </ul>
+      <div class="row" style="justify-content: flex-end">
+        <button class="btn primary" type="button" (click)="finish()">I am finished</button>
+      </div>
+    </div>
+  }
+}
+
+@if (adding() || editing()) {
+  <app-modal
+    [title]="editing() ? 'Edit account' : 'Add account'"
+    (closed)="adding.set(false); editing.set(null)"
+  >
+    <app-account-form
+      [account]="editing()"
+      [submitLabel]="editing() ? 'Save account' : 'Add account'"
+      (saved)="saveAccount($event)"
+      (cancelled)="adding.set(false); editing.set(null)"
+    />
+  </app-modal>
+}
+@if (importing()) {
+  <app-import-dialog (closed)="importing.set(false)" />
+}
