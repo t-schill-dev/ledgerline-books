@@ -1325,6 +1325,8 @@ th[aria-sort] .sort-btn span {
 }
 .picker-opt .pill.warn {
   margin-left: 6px;
+}
+
 /* Guided import: link planned accounts to bank accounts. Stacks into cards on phones. */
 .link-tbl select {
   max-width: 100%;
