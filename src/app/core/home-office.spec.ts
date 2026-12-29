@@ -73,6 +73,18 @@ describe('home office', () => {
     expect(y.actualDeduction).toBeCloseTo(282.56 * (110 / 1400), 2);
   });
 
+  it('only utilities use billed bills; rent and other tags are ignored', () => {
+    const ledger = [
+      txn('2026-02-10', -3000, 'utilities', { home_expense_kind: 'rent' }),
+      txn('2026-02-11', -90, 'utilities', { home_expense_kind: 'other' }),
+    ];
+    const y = homeOfficeYear(plan(), ledger, 2026);
+    expect(y.rows[1].lines.rent.billed).toBe(false);
+    expect(y.rows[1].lines.rent.used).toBe(2438.9);
+    expect(y.rows[1].lines.other.billed).toBe(false);
+    expect(y.actualDeduction).toBe(0);
+  });
+
   it('ignores unreviewed, deleted, excluded and other-year bills, and nets refunds', () => {
     const t = (e: Partial<Transaction>, d = '2026-03-05') =>
       txn(d, -100, 'utilities', { home_expense_kind: 'utilities', ...e });

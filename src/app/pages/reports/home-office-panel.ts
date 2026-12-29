@@ -42,9 +42,18 @@ const MONTHS = [
       <span class="pill neutral">Schedule C line 30</span>
     </div>
     <p class="sub" style="margin-top: 0">
-      Use one method for the year. Enter what you expect to pay each month. When a bill arrives,
-      open it in Transactions and mark it as a home expense. A month's billed amount replaces its
+      Use one method for the year. Rent and internet are the same each month, so enter them once
+      with "All months". Utilities change, so enter an estimate. When a utility bill arrives, open
+      it in Transactions and mark it as a home utility bill. Its billed amount replaces that month's
       estimate, and the receipt stays attached to the bill.
+    </p>
+    <p class="sub" style="margin-top: 0">
+      Each year has its own sheet. Next year starts empty.
+      @if (canCopy()) {
+        <button class="btn sm" type="button" data-testid="ho-copy" (click)="copyLastYear()">
+          Copy {{ year() - 1 }} amounts and square feet
+        </button>
+      }
     </p>
     <div class="map-grid">
       <div class="field">
@@ -93,15 +102,46 @@ const MONTHS = [
             <th rowspan="2">Month</th>
             <th rowspan="2">In business?</th>
             @for (l of lines; track l.key) {
-              <th colspan="2" style="text-align: center">{{ l.label }}</th>
+              <th [attr.colspan]="l.key === 'utilities' ? 2 : 1" style="text-align: center">
+                {{ l.label }}
+              </th>
             }
             <th rowspan="2" class="amt">Deductible</th>
           </tr>
           <tr>
             @for (l of lines; track l.key) {
-              <th class="amt">Estimate</th>
-              <th class="amt">Billed</th>
+              @if (l.key === 'utilities') {
+                <th class="amt">Estimate</th>
+                <th class="amt">Billed</th>
+              } @else {
+                <th class="amt">Each month</th>
+              }
             }
+          </tr>
+          <tr>
+            <th colspan="2" scope="row">Same every month</th>
+            @for (l of lines; track l.key) {
+              <th [attr.colspan]="l.key === 'utilities' ? 2 : 1" class="amt">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  style="width: 88px"
+                  [attr.aria-label]="l.label + ': amount for every month'"
+                  [attr.data-testid]="'ho-fill-' + l.key"
+                  #fill
+                />
+                <button
+                  class="btn sm"
+                  type="button"
+                  [attr.data-testid]="'ho-apply-' + l.key"
+                  (click)="applyAll(l.est, fill.value)"
+                >
+                  All months
+                </button>
+              </th>
+            }
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -128,9 +168,11 @@ const MONTHS = [
                     (change)="setEstimate(r.month, l.est, $any($event.target).value)"
                   />
                 </td>
-                <td class="amt num">
-                  {{ r.lines[l.key].billed ? money(r.lines[l.key].actual) : '' }}
-                </td>
+                @if (l.key === 'utilities') {
+                  <td class="amt num">
+                    {{ r.lines[l.key].billed ? money(r.lines[l.key].actual) : '' }}
+                  </td>
+                }
               }
               <td class="amt num">{{ money(r.deductible) }}</td>
             </tr>
@@ -227,6 +269,36 @@ export class HomeOfficePanel {
       return Promise.resolve();
     }
     return this.save({ [field]: n });
+  }
+
+  /** The previous year's sheet, when this year has no amounts yet. */
+  private readonly prev = computed(() => this.store.homeOfficePlan(this.year() - 1));
+  protected readonly canCopy = computed(() => {
+    const p = this.prev();
+    if (!p) return false;
+    const cur = this.plan();
+    return !cur || (cur.months ?? []).every((m) => !m.est_rent && !m.est_utilities && !m.est_other);
+  });
+
+  protected copyLastYear(): Promise<void> {
+    const p = this.prev();
+    if (!p) return Promise.resolve();
+    return this.save({
+      method: p.method,
+      office_sqft: p.office_sqft,
+      home_sqft: p.home_sqft,
+      months: normalizeMonths(p.months ?? []),
+    });
+  }
+
+  protected applyAll(key: keyof HomeOfficeMonth, raw: string): Promise<void> {
+    const n = Number(raw);
+    if (raw === '' || !Number.isFinite(n) || n < 0) {
+      this.error.set('Amounts must be zero or more.');
+      return Promise.resolve();
+    }
+    const months = this.months().map((m) => ({ ...m, [key]: n }));
+    return this.save({ months });
   }
 
   protected toggle(month: number, on: boolean): Promise<void> {
