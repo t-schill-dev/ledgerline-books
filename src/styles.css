@@ -1316,3 +1316,13 @@ th[aria-sort] .sort-btn span {
   width: 16px;
   height: 16px;
 }
+
+/* Category picker: fine print with the category's kind, and a warning on a mismatch. */
+.picker-kind {
+  color: var(--muted);
+  font-size: 11.5px;
+  margin-left: 6px;
+}
+.picker-opt .pill.warn {
+  margin-left: 6px;
+}

@@ -56,6 +56,7 @@ const GROUPS: { kind: CategoryGroup; label: string }[] = [
           [recent]="recentItems()"
           [value]="value()"
           [forText]="label()"
+          [amountKind]="amountKind()"
           (chosen)="open.set(false); choose($event)"
           (closed)="open.set(false)"
         />
@@ -108,6 +109,10 @@ export class CategorySelect {
   /** Review only: list the last five categories picked there in a "Recent" group on top. */
   readonly showRecent = input(false);
   protected readonly open = signal(false);
+  protected readonly amountKind = computed(() => {
+    const k = this.preferKind();
+    return k === 'income' || k === 'expense' ? k : null;
+  });
   private readonly store = inject(BooksStore);
   private readonly recent = inject(RecentCategories);
 

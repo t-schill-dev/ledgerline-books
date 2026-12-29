@@ -13,6 +13,14 @@ import { FormsModule } from '@angular/forms';
 import { searchCategories } from '../core/category-search';
 import { Modal } from './modal';
 
+const KIND_LABEL: Record<string, string> = {
+  income: 'Income',
+  expense: 'Expense',
+  cogs: 'Cost of goods sold',
+  transfer: 'Transfer',
+  non_pl: 'Not part of profit',
+};
+
 export interface PickerGroup {
   kind: string;
   label: string;
@@ -49,7 +57,13 @@ export interface PickerGroup {
               [attr.aria-selected]="c.id === value()"
               (click)="chosen.emit(c.id)"
             >
-              <span>{{ c.name }}</span>
+              <span>
+                {{ c.name }}
+                <small class="picker-kind">{{ c.kindLabel }}</small>
+                @if (c.clash) {
+                  <span class="pill warn">{{ c.clash }}</span>
+                }
+              </span>
               @if (c.line) {
                 <small>line {{ c.line }}</small>
               }
@@ -68,6 +82,8 @@ export class CategorySearchDialog {
   readonly recent = input<{ id: string; name: string }[]>([]);
   readonly value = input<string | null>(null);
   readonly forText = input('');
+  /** Sign of the amount being filed. A category of the opposite kind gets a warning. */
+  readonly amountKind = input<'income' | 'expense' | null>(null);
   readonly chosen = output<string>();
   readonly closed = output<void>();
   protected readonly query = signal('');
@@ -77,18 +93,46 @@ export class CategorySearchDialog {
     afterNextRender(() => this.box()?.nativeElement.focus());
   }
 
+  /** Fine print for each category: what kind it is, and a warning if it doesn't fit the amount. */
+  private readonly kindOf = computed(() => {
+    const m = new Map<string, string>();
+    for (const g of this.groups()) {
+      const root = g.kind.startsWith('expense') ? 'expense' : g.kind;
+      for (const c of g.items) m.set(c.id, root);
+    }
+    return m;
+  });
+  private decorate<T extends { id: string }>(c: T): T & { kindLabel: string; clash: string } {
+    const kind = this.kindOf().get(c.id) ?? '';
+    const want = this.amountKind();
+    const clash =
+      want === 'expense' && kind === 'income'
+        ? 'Income category on an expense'
+        : want === 'income' && (kind === 'expense' || kind === 'cogs')
+          ? 'Expense category on income'
+          : '';
+    return { ...c, kindLabel: KIND_LABEL[kind] ?? '', clash };
+  }
+
   protected readonly shown = computed(() => {
     const q = this.query().trim();
     if (!q) {
       const r = this.recent();
       const head = r.length
-        ? [{ label: 'Recent', items: r.map((c) => ({ ...c, line: null })) }]
+        ? [
+            {
+              label: 'Recent',
+              items: r.map((c) => this.decorate({ ...c, line: null as string | null })),
+            },
+          ]
         : [];
       return [
         ...head,
         ...this.groups().map((g) => ({
           label: g.label,
-          items: g.items.map((c) => ({ id: c.id, name: c.name, line: c.schedule_c_line ?? null })),
+          items: g.items.map((c) =>
+            this.decorate({ id: c.id, name: c.name, line: c.schedule_c_line ?? null }),
+          ),
         })),
       ];
     }
@@ -100,7 +144,7 @@ export class CategorySearchDialog {
         line: c.schedule_c_line ?? null,
       })),
     );
-    const hits = searchCategories(flat, q);
+    const hits = searchCategories(flat, q).map((c) => this.decorate(c));
     return hits.length ? [{ label: `${hits.length} found`, items: hits }] : [];
   });
 
