@@ -22,7 +22,7 @@ import { Toast } from './toast.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<app-modal
     title="Link reimbursed expenses"
-    [sub]="'Which personally paid expenses did this ' + money(-repayment()!.amount) + ' repay?'"
+    [sub]="'Which expenses did this ' + money(-repayment()!.amount) + ' transfer pay you back for?'"
     [wide]="true"
     (closed)="closed.emit()"
   >
@@ -42,7 +42,8 @@ import { Toast } from './toast.service';
                 </td>
                 <td>{{ shortDate(t.txn_date) }}</td>
                 <td>{{ t.payee_name || t.description_raw }}</td>
-                <td class="amt num">{{ money(-t.amount) }}</td>
+                <td>{{ t.is_split ? 'Split' : store.categoryName(t.category_id) }}</td>
+                <td class="amt num">{{ money(t.amount) }}</td>
               </tr>
             }
           </tbody>
@@ -78,7 +79,7 @@ import { Toast } from './toast.service';
 export class ReimburseDialog {
   readonly repaymentId = input.required<string>();
   readonly closed = output<void>();
-  private readonly store = inject(BooksStore);
+  protected readonly store = inject(BooksStore);
   private readonly toast = inject(Toast);
   protected readonly money = money;
   protected readonly shortDate = shortDate;
