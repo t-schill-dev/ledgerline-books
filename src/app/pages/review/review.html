@@ -184,8 +184,10 @@
           [value]="pick(t)"
           (valueChange)="setPick(t, $event)"
         />
-        <button class="btn primary sm" type="button" (click)="accept(t)">Accept</button>
-        <button class="btn sm" type="button" (click)="ruleFor.set(t)">Make rule</button>
+        <div class="review-buttons">
+          <button class="btn primary sm" type="button" (click)="accept(t)">Accept</button>
+          <button class="btn sm" type="button" (click)="ruleFor.set(t)">Make rule</button>
+        </div>
       </div>
     </div>
   } @empty {
