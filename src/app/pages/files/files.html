@@ -52,6 +52,157 @@
   </div>
 </div>
 
+<div class="panel" data-testid="match-panel">
+  <div class="panel-h">
+    <h2>To match up</h2>
+    <div class="row" style="gap: 8px">
+      <label class="lbl-sm" for="gapYear">Year</label>
+      <select id="gapYear" class="btn" [ngModel]="gapYear()" (ngModelChange)="gapYear.set(+$event)">
+        @for (y of gapYears(); track y) {
+          <option [value]="y">{{ y }}</option>
+        }
+      </select>
+      <label class="lbl-sm" for="gapMin">Expenses of at least $</label>
+      <input
+        id="gapMin"
+        type="number"
+        min="0"
+        step="1"
+        style="width: 70px"
+        [ngModel]="gapMin()"
+        (ngModelChange)="gapMin.set(+$event || 0)"
+      />
+    </div>
+  </div>
+  <div class="row" style="gap: 8px; flex-wrap: wrap">
+    <button
+      class="btn"
+      type="button"
+      data-testid="gap-tab-receipts"
+      [class.primary]="gapView() === 'receipts'"
+      (click)="pickGap('receipts')"
+    >
+      {{ gaps().receipts.length }} expense{{ gaps().receipts.length === 1 ? '' : 's' }} without a
+      receipt
+    </button>
+    <button
+      class="btn"
+      type="button"
+      data-testid="gap-tab-invoices"
+      [class.primary]="gapView() === 'invoices'"
+      (click)="pickGap('invoices')"
+    >
+      {{ gaps().invoices.length }} deposit{{ gaps().invoices.length === 1 ? '' : 's' }} without an
+      invoice
+    </button>
+    <button
+      class="btn"
+      type="button"
+      data-testid="gap-tab-files"
+      [class.primary]="gapView() === 'files'"
+      (click)="pickGap('files')"
+    >
+      {{ looseFiles().length }} file{{ looseFiles().length === 1 ? '' : 's' }} without a transaction
+    </button>
+  </div>
+  @if (gapView() === 'files') {
+    @if (!looseFiles().length) {
+      <p class="sub" style="margin: 10px 0 0">
+        Every receipt and invoice is attached to a transaction.
+      </p>
+    } @else {
+      <div class="tbl-wrap" style="margin-top: 10px">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th class="amt">Amount</th>
+              <th>Attach to</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of looseFiles(); track f.id) {
+              <tr [attr.data-testid]="'loose-' + f.id">
+                <td>
+                  <button class="btn ghost sm" type="button" (click)="openFile(f.id)">
+                    {{ f.file_name }}
+                  </button>
+                </td>
+                <td class="amt num">{{ f.amount != null ? money(f.amount) : '' }}</td>
+                <td>
+                  <select
+                    class="btn"
+                    [attr.aria-label]="'Transaction for ' + f.file_name"
+                    (change)="attachTo(f, $any($event.target).value)"
+                  >
+                    <option value="">Pick a transaction…</option>
+                    @for (t of candidates(f); track t.id) {
+                      <option [value]="t.id">
+                        {{ shortDate(t.txn_date) }} · {{ t.payee_name || t.description_raw }} ·
+                        {{ money(t.amount) }}
+                      </option>
+                    }
+                  </select>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  } @else if (gapView()) {
+    @let list = gapView() === 'receipts' ? gaps().receipts : gaps().invoices;
+    @if (!list.length) {
+      <p class="sub" style="margin: 10px 0 0">
+        Nothing missing for {{ gapYear() }}. Only reviewed transactions are checked.
+      </p>
+    } @else {
+      <div class="tbl-wrap" style="margin-top: 10px">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Payee</th>
+              <th class="amt">Amount</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (t of gapAll() ? list : list.slice(0, GAP_ROWS); track t.id) {
+              <tr [attr.data-testid]="'gap-' + t.id">
+                <td class="num">{{ shortDate(t.txn_date) }}</td>
+                <td>{{ t.payee_name || t.description_raw }}</td>
+                <td class="amt num">{{ money(t.amount) }}</td>
+                <td class="amt">
+                  <button
+                    class="btn sm"
+                    type="button"
+                    title="Attach a file"
+                    [attr.aria-label]="'Attach a file to ' + (t.payee_name || t.description_raw)"
+                    (click)="txnOpen.set(t.id)"
+                  >
+                    <app-icon name="plus" /> Attach
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (!gapAll() && list.length > GAP_ROWS) {
+        <button
+          class="btn ghost sm"
+          type="button"
+          style="margin-top: 6px"
+          (click)="gapAll.set(true)"
+        >
+          Show all {{ list.length }}
+        </button>
+      }
+    }
+  }
+</div>
+
 @if (inbox().length || reading()) {
   <div class="panel">
     <div class="panel-h">
@@ -250,8 +401,8 @@
                   <span style="min-width: 0; word-break: break-all"
                     >{{ f.file_name
                     }}<small
-                      >{{ kindName(f.kind)
-                      }}{{ linkedTxn(f.id) ? ' · linked to transaction' : '' }}</small
+                      >{{ kindName(f.kind) }}{{ linkedTxn(f.id) ? ' · linked to transaction' : ''
+                      }}{{ f.archived_at ? ' · archived (backup only)' : '' }}</small
                     ></span
                   >
                 </span>
@@ -262,7 +413,30 @@
               <td class="hide-sm num">{{ f.doc_date ? shortDate(f.doc_date) : '' }}</td>
               <td class="amt num">{{ f.amount != null ? money(f.amount) : '' }}</td>
               <td class="amt">
-                <button class="btn sm" type="button" (click)="download(f, $event)">Download</button>
+                <span class="row" style="gap: 6px; justify-content: flex-end">
+                  @if (!f.archived_at) {
+                    <button
+                      class="btn sm"
+                      type="button"
+                      [attr.aria-label]="'Download ' + f.file_name"
+                      title="Download"
+                      (click)="download(f, $event)"
+                    >
+                      <app-icon name="download" />
+                    </button>
+                  }
+                  <button
+                    class="btn sm"
+                    type="button"
+                    style="color: var(--expense)"
+                    [attr.aria-label]="'Delete ' + f.file_name"
+                    title="Delete"
+                    data-testid="row-delete"
+                    (click)="remove(f, $event)"
+                  >
+                    <app-icon name="trash" />
+                  </button>
+                </span>
               </td>
             </tr>
           }
@@ -277,6 +451,17 @@
     [fileId]="open()"
     (closed)="openFile(null)"
     (openTxn)="openFile(null); txnOpen.set($event)"
+  />
+}
+@if (deleting(); as d) {
+  <app-confirm-delete
+    title="Delete this file?"
+    [warning]="
+      d.file_name +
+      ' will be removed from Ledgerline, together with its link to the transaction. Download it first if you want a copy.'
+    "
+    (confirmed)="confirmRemove()"
+    (cancelled)="deleting.set(null)"
   />
 }
 @if (txnOpen(); as tid) {

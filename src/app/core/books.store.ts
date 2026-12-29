@@ -742,6 +742,18 @@ export class BooksStore {
     this.files.update((list) => list.filter((x) => x.id !== f.id));
   }
 
+  /**
+   * Removes the stored copy of a file after the owner downloaded it. The record and its
+   * transaction link stay, marked archived, so the transaction still counts as having a document.
+   * The row is marked first: if removing the copy fails, the file is only left taking up space.
+   */
+  async archiveFile(f: FileRecord): Promise<void> {
+    if (f.archived_at) return;
+    const row = await this.backend.update('files', f.id, { archived_at: new Date().toISOString() });
+    this.files.update((list) => list.map((x) => (x.id === f.id ? row : x)));
+    await this.backend.removeFile(f.storage_path);
+  }
+
   async linkFile(transactionId: string, fileId: string): Promise<void> {
     if (this.fileLinks().some((l) => l.transaction_id === transactionId && l.file_id === fileId))
       return;

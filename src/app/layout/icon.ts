@@ -10,6 +10,7 @@ import {
   LucideCircleCheck,
   LucideClock,
   LucideCreditCard,
+  LucideDownload,
   LucideDynamicIcon,
   LucideEllipsis,
   LucideEye,
@@ -29,6 +30,7 @@ import {
   LucideX,
   LucideSquareCheckBig,
   LucideStickyNote,
+  LucideTrash2,
   type LucideIconData,
 } from '@lucide/angular';
 
@@ -64,6 +66,8 @@ const ICONS: Record<string, LucideIconData> = {
   lock: LucideLock.icon,
   settings: LucideSettings.icon,
   x: LucideX.icon,
+  download: LucideDownload.icon,
+  trash: LucideTrash2.icon,
   sort: LucideArrowUpDown.icon,
   'sort-asc': LucideArrowUp.icon,
   'sort-desc': LucideArrowDown.icon,

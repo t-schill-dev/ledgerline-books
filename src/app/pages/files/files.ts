@@ -26,9 +26,15 @@ import {
 } from '../../core/filing';
 import { money, shortDate, today } from '../../core/format';
 import { FileRecord } from '../../core/models';
+import {
+  candidatesForFile,
+  filesWithoutTransaction,
+  transactionGaps,
+} from '../../core/receipt-gaps';
 import { sampleFiles } from '../../data/sample-files';
 import { Icon } from '../../layout/icon';
 import { PageHead } from '../../layout/page-head';
+import { ConfirmDelete } from '../../shared/confirm-delete';
 import { FileDrawer } from '../../shared/file-drawer';
 import { Toast } from '../../shared/toast.service';
 import { TxnDrawer } from '../../shared/txn-drawer';
@@ -54,7 +60,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
  */
 @Component({
   selector: 'app-files',
-  imports: [FormsModule, NgTemplateOutlet, PageHead, Icon, FileDrawer, TxnDrawer],
+  imports: [FormsModule, NgTemplateOutlet, PageHead, Icon, FileDrawer, TxnDrawer, ConfirmDelete],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './files.html',
 })
@@ -81,6 +87,45 @@ export class Files {
   protected readonly zipping = signal(false);
   protected readonly inbox = signal<Pending[]>([]);
   protected readonly txnOpen = signal<string | null>(null);
+
+  // ---------------------------------------------------------------- to match up
+  protected readonly gapView = signal<'receipts' | 'invoices' | 'files' | null>(null);
+  protected readonly gapAll = signal(false);
+  protected readonly GAP_ROWS = 10;
+
+  protected pickGap(v: 'receipts' | 'invoices' | 'files'): void {
+    this.gapView.set(this.gapView() === v ? null : v);
+    this.gapAll.set(false);
+  }
+  protected readonly gapYear = signal(new Date().getFullYear());
+  protected readonly gapMin = signal(0);
+  protected readonly gapYears = computed(() => {
+    const ys = new Set([new Date().getFullYear()]);
+    this.store.ledger().forEach((t) => ys.add(Number(t.txn_date.slice(0, 4))));
+    return [...ys].sort((a, b) => b - a);
+  });
+  protected readonly gaps = computed(() =>
+    transactionGaps(
+      this.store.ledger(),
+      this.store.categories(),
+      this.store.fileLinks(),
+      this.gapYear(),
+      this.gapMin(),
+    ),
+  );
+  protected readonly looseFiles = computed(() =>
+    filesWithoutTransaction(this.store.files(), this.store.fileLinks()),
+  );
+
+  protected candidates(f: FileRecord) {
+    return candidatesForFile(f, this.store.ledger(), this.store.fileLinks());
+  }
+
+  protected async attachTo(f: FileRecord, txnId: string): Promise<void> {
+    if (!txnId) return;
+    await this.store.linkFile(txnId, f.id);
+    this.toast.show(`Attached ${f.file_name}`);
+  }
 
   protected readonly parts = computed(() => (this.path() ? this.path().split('/') : []));
   protected readonly crumbs = computed(() =>
@@ -284,8 +329,23 @@ export class Files {
     await downloadStored(this.store.backend, f);
   }
 
+  protected readonly deleting = signal<FileRecord | null>(null);
+
+  protected remove(f: FileRecord, e: Event): void {
+    e.stopPropagation();
+    this.deleting.set(f);
+  }
+
+  protected async confirmRemove(): Promise<void> {
+    const f = this.deleting();
+    this.deleting.set(null);
+    if (!f) return;
+    await this.store.deleteFile(f);
+    this.toast.show('File deleted');
+  }
+
   protected async downloadZip(): Promise<void> {
-    const list = this.inPath();
+    const list = this.inPath().filter((f) => !f.archived_at);
     if (!list.length) return this.toast.show('This folder is empty');
     this.zipping.set(true);
     try {

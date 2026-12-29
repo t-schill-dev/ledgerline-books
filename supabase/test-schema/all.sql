@@ -2392,6 +2392,14 @@ begin
   end if;
 end $$;
 
+-- ===== 20261228000005_files_archived.sql
+-- Generated from supabase/migrations/20261228000005_files_archived.sql for schema "test". Do not edit.
+-- Archived files: the stored copy was removed to free up space after the owner downloaded it.
+-- The record (name, vendor, amount, date, transaction link) stays, so a transaction that had
+-- a receipt still counts as having one.
+alter table test.files
+  add column archived_at timestamptz;
+
 -- ===== 99999999999999_backfill_profiles.sql
 -- Gives people who already have a login a profile in "test", so they can sign in to QA.
 -- New logins get theirs from the on_auth_user_created_test trigger.
